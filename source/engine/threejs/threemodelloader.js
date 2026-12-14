@@ -32,7 +32,7 @@ export class ThreeModelLoader
         }
 
         if (IsGltfInputFiles (inputFiles)) {
-            this.gltfLoader.LoadModel (inputFiles, callbacks);
+            this.gltfLoader.LoadModel (inputFiles, settings, callbacks);
             return;
         }
 

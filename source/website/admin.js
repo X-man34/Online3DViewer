@@ -41,6 +41,29 @@ function GetAccessText (model)
     return FLoc ('Shared with {0} people', model.allowedEmails.length);
 }
 
+class UploadProgress
+{
+    constructor (parentDiv)
+    {
+        this.progress = AddDomElement (parentDiv, 'progress', 'admin_progress');
+        this.progress.max = 1;
+        this.textDiv = AddDiv (parentDiv, 'admin_hint');
+        this.Show (null);
+    }
+
+    // The ratio is null when there is no upload.
+    Show (ratio)
+    {
+        ShowDomElement (this.progress, ratio !== null);
+        ShowDomElement (this.textDiv, ratio !== null);
+        if (ratio !== null) {
+            this.progress.value = ratio;
+            // The browser reports data as sent before it really leaves the computer.
+            this.textDiv.textContent = ratio < 1 ? Loc ('Uploading...') : Loc ('Finishing upload, keep this tab open...');
+        }
+    }
+}
+
 export class Admin
 {
     constructor (parameters)
@@ -50,6 +73,7 @@ export class Admin
         this.listDiv = null;
         this.messageDiv = null;
         this.isUploading = false;
+        this.replacement = null;
         this.draggedModel = null;
         this.closedSections = new Set ();
     }
@@ -142,9 +166,7 @@ export class Admin
         let button = AddDomElement (rowDiv, 'button', 'ov_account_button', Loc ('Upload'));
         button.setAttribute ('type', 'submit');
 
-        let progress = AddDomElement (form, 'progress', 'admin_progress');
-        progress.max = 1;
-        ShowDomElement (progress, false);
+        let progress = new UploadProgress (form);
 
         fileInput.addEventListener ('change', () => {
             if (fileInput.files.length > 0 && nameInput.value.length === 0) {
@@ -154,21 +176,15 @@ export class Admin
 
         form.addEventListener ('submit', async (ev) => {
             ev.preventDefault ();
-            if (this.isUploading) {
-                return;
-            }
-            this.isUploading = true;
             button.disabled = true;
-            progress.value = 0;
-            ShowDomElement (progress, true);
-            let isUploaded = await this.RunAction (async () => {
+            let isUploaded = await this.RunUpload (async () => {
+                progress.Show (0);
                 await this.Upload (fileInput.files[0], nameInput.value, visibilityValues[visibilitySelect.selectedIndex], (ratio) => {
-                    progress.value = ratio;
+                    progress.Show (ratio);
                 });
             });
-            ShowDomElement (progress, false);
+            progress.Show (null);
             button.disabled = false;
-            this.isUploading = false;
             if (isUploaded) {
                 form.reset ();
             }
@@ -177,9 +193,7 @@ export class Admin
 
     async Upload (file, displayName, visibility, onProgress)
     {
-        if (!ModelFileExtensions.includes (GetFileExtension (file.name))) {
-            throw new Error (Loc ('This file type is not supported.'));
-        }
+        this.CheckFile (file);
         let { model, uploadUrl } = await CallApi ('POST', 'admin/models', {
             displayName : displayName,
             fileName : file.name,
@@ -195,6 +209,45 @@ export class Admin
         let completed = await CallApi ('POST', 'admin/models/' + model.id + '/complete');
         this.models.push (completed.model);
         this.FillList ();
+    }
+
+    CheckFile (file)
+    {
+        if (!ModelFileExtensions.includes (GetFileExtension (file.name))) {
+            throw new Error (Loc ('This file type is not supported.'));
+        }
+    }
+
+    async ReplaceFile (model, file)
+    {
+        await this.RunUpload (async () => {
+            this.CheckFile (file);
+            this.replacement = { modelId : model.id, ratio : 0, progress : null };
+            this.FillList ();
+            let { uploadUrl } = await CallApi ('POST', 'admin/models/' + model.id + '/replace', { fileName : file.name });
+            await UploadFile (uploadUrl, file, (ratio) => {
+                this.replacement.ratio = ratio;
+                this.replacement.progress.Show (ratio);
+            });
+            let completed = await CallApi ('POST', 'admin/models/' + model.id + '/complete');
+            this.models = this.models.map ((current) => current.id === model.id ? completed.model : current);
+        });
+        if (this.replacement !== null && this.replacement.modelId === model.id) {
+            this.replacement = null;
+            this.FillList ();
+        }
+    }
+
+    async RunUpload (action)
+    {
+        if (this.isUploading) {
+            this.messageDiv.textContent = Loc ('Wait until the current upload is finished.');
+            return false;
+        }
+        this.isUploading = true;
+        let isUploaded = await this.RunAction (action);
+        this.isUploading = false;
+        return isUploaded;
     }
 
     async RunAction (action)
@@ -316,6 +369,11 @@ export class Admin
         let details = isReady ? [GetAccessText (model), model.fileName, GetSizeText (model.size)] : [GetAccessText (model), model.fileName];
         AddTextDiv (infoDiv, 'admin_hint', details.join (' · '));
 
+        if (this.replacement !== null && this.replacement.modelId === model.id) {
+            this.replacement.progress = new UploadProgress (infoDiv);
+            this.replacement.progress.Show (this.replacement.ratio);
+        }
+
         let buttonsDiv = AddDiv (rowDiv, 'admin_model_buttons');
         if (isReady) {
             let shareButton = AddCopyButton (buttonsDiv, 'admin_share_button', Loc ('Share'), () => GetModelLink (model));
@@ -330,10 +388,30 @@ export class Admin
                 // Keeps its place, so the buttons of all models are aligned.
                 accessButton.style.visibility = 'hidden';
             }
+            let replaceButton = this.AddButton (buttonsDiv, Loc ('Replace'), 'outline', () => {
+                this.SelectReplacementFile (model);
+            });
+            replaceButton.setAttribute ('title', Loc ('Upload a new file, and keep the links'));
         }
         this.AddIconButton (buttonsDiv, trashIcon, Loc ('Delete'), model, () => {
             this.ShowDeleteDialog (model);
         });
+    }
+
+    SelectReplacementFile (model)
+    {
+        let fileInput = document.createElement ('input');
+        fileInput.type = 'file';
+        fileInput.accept = ModelFileExtensions.map ((extension) => '.' + extension).join (',');
+        fileInput.addEventListener ('change', () => {
+            let file = fileInput.files[0];
+            let { dialog, contentDiv } = this.ShowActionDialog (Loc ('Replace file'), Loc ('Replace'), () => {
+                return this.ReplaceFile (model, file);
+            });
+            AddTextDiv (contentDiv, null, FLoc ('The file of "{0}" will be replaced with {1}. The name, links and sharing stay the same. The current file is deleted when the upload is finished.', model.displayName, file.name));
+            dialog.Open ();
+        });
+        fileInput.click ();
     }
 
     AddVisibilitySelect (parentDiv, model)
@@ -360,7 +438,7 @@ export class Admin
                 name : buttonText,
                 onClick : () => {
                     dialog.Close ();
-                    this.RunAction (onOk);
+                    onOk ();
                 }
             }
         ]);
@@ -369,9 +447,11 @@ export class Admin
 
     ShowRenameDialog (model)
     {
-        let { dialog, contentDiv } = this.ShowActionDialog (Loc ('Rename'), Loc ('Save'), async () => {
-            let result = await CallApi ('PATCH', 'admin/models/' + model.id, { displayName : nameInput.value });
-            this.ReplaceModel (result.model);
+        let { dialog, contentDiv } = this.ShowActionDialog (Loc ('Rename'), Loc ('Save'), () => {
+            this.RunAction (async () => {
+                let result = await CallApi ('PATCH', 'admin/models/' + model.id, { displayName : nameInput.value });
+                this.ReplaceModel (result.model);
+            });
         });
         let nameInput = AddDomElement (contentDiv, 'input', 'ov_dialog_text ov_account_input');
         nameInput.setAttribute ('type', 'text');
@@ -385,10 +465,12 @@ export class Admin
 
     ShowDeleteDialog (model)
     {
-        let { dialog, contentDiv } = this.ShowActionDialog (Loc ('Delete model'), Loc ('Delete'), async () => {
-            await CallApi ('DELETE', 'admin/models/' + model.id);
-            this.models = this.models.filter ((current) => current.id !== model.id);
-            this.FillList ();
+        let { dialog, contentDiv } = this.ShowActionDialog (Loc ('Delete model'), Loc ('Delete'), () => {
+            this.RunAction (async () => {
+                await CallApi ('DELETE', 'admin/models/' + model.id);
+                this.models = this.models.filter ((current) => current.id !== model.id);
+                this.FillList ();
+            });
         });
         AddTextDiv (contentDiv, null, FLoc ('"{0}" and its file will be deleted permanently, and its links will stop working.', model.displayName));
         dialog.Open ();

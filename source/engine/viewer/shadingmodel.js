@@ -45,12 +45,12 @@ export class ShadingModel
 
         this.type = ShadingType.Phong;
         this.projectionMode = ProjectionMode.Perspective;
-        this.ambientLight = new THREE.AmbientLight (0xffffff, 0.65 * Math.PI);
-        this.hemisphereLight = new THREE.HemisphereLight (0xffffff, 0x888888, 0.45 * Math.PI);
-        this.directionalLight = new THREE.DirectionalLight (0xffffff, 1.2 * Math.PI);
-        this.fillLight = new THREE.DirectionalLight (0xffffff, 0.35 * Math.PI);
-        this.lowerFillLight = new THREE.DirectionalLight (0xffffff, 0.45 * Math.PI);
-        this.sideFillLight = new THREE.DirectionalLight (0xffffff, 0.3 * Math.PI);
+        this.ambientLight = new THREE.AmbientLight (0xffffff);
+        this.hemisphereLight = new THREE.HemisphereLight (0xffffff, 0x888888);
+        this.directionalLight = new THREE.DirectionalLight (0xffffff);
+        this.fillLight = new THREE.DirectionalLight (0xffffff);
+        this.lowerFillLight = new THREE.DirectionalLight (0xffffff);
+        this.sideFillLight = new THREE.DirectionalLight (0xffffff);
         this.environmentSettings = new EnvironmentSettings (null, false);
         this.environment = null;
 
@@ -60,6 +60,7 @@ export class ShadingModel
         this.scene.add (this.fillLight);
         this.scene.add (this.lowerFillLight);
         this.scene.add (this.sideFillLight);
+        this.UpdateShading ();
     }
 
     SetShadingType (type)
@@ -76,32 +77,32 @@ export class ShadingModel
 
     UpdateShading ()
     {
+        // The light reaching a surface that faces the camera must add up to about 1.0,
+        // otherwise light colors turn into pure white and the shape gets invisible.
         if (this.type === ShadingType.Phong) {
-            this.ambientLight.color.set (0xffffff);
-            this.ambientLight.intensity = 0.65 * Math.PI;
-            this.hemisphereLight.intensity = 0.45 * Math.PI;
-            this.directionalLight.color.set (0xffffff);
-            this.directionalLight.intensity = 1.2 * Math.PI;
-            this.fillLight.intensity = 0.35 * Math.PI;
-            this.lowerFillLight.intensity = 0.45 * Math.PI;
-            this.sideFillLight.intensity = 0.3 * Math.PI;
+            this.SetLightIntensities (0.4, 0.1, 0.4, 0.05, 0.05, 0.05);
             this.scene.environment = null;
         } else if (this.type === ShadingType.Physical) {
-            this.ambientLight.color.set (0xffffff);
-            this.ambientLight.intensity = 0.35 * Math.PI;
-            this.hemisphereLight.intensity = 0.25 * Math.PI;
-            this.directionalLight.color.set (0xffffff);
-            this.directionalLight.intensity = 1.1 * Math.PI;
-            this.fillLight.intensity = 0.45 * Math.PI;
-            this.lowerFillLight.intensity = 0.55 * Math.PI;
-            this.sideFillLight.intensity = 0.35 * Math.PI;
+            // Most of the light comes from the environment map.
+            this.SetLightIntensities (0.0, 0.0, 0.2, 0.03, 0.03, 0.03);
             this.scene.environment = this.environment;
+            this.scene.environmentIntensity = 0.85;
         }
         if (this.environmentSettings.backgroundIsEnvMap && this.projectionMode === ProjectionMode.Perspective) {
             this.scene.background = this.environment;
         } else {
             this.scene.background = null;
         }
+    }
+
+    SetLightIntensities (ambient, hemisphere, directional, fill, lowerFill, sideFill)
+    {
+        this.ambientLight.intensity = ambient * Math.PI;
+        this.hemisphereLight.intensity = hemisphere * Math.PI;
+        this.directionalLight.intensity = directional * Math.PI;
+        this.fillLight.intensity = fill * Math.PI;
+        this.lowerFillLight.intensity = lowerFill * Math.PI;
+        this.sideFillLight.intensity = sideFill * Math.PI;
     }
 
     SetEnvironmentMapSettings (environmentSettings, onLoaded)

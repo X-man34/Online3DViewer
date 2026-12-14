@@ -115,6 +115,7 @@ describe ('Server Access', function () {
             ['PATCH', path, { visibility : 'public' }],
             ['DELETE', path],
             ['POST', path + '/complete'],
+            ['POST', path + '/replace', { fileName : 'x.glb' }],
             ['POST', path + '/reset-link']
         ];
         for (let [method, route, body] of routes) {
@@ -183,6 +184,40 @@ describe ('Server Models', function () {
         assert.strictEqual ((await server.Send ('DELETE', '/api/admin/models/' + model.id, { cookie : owner })).status, 200);
         assert.strictEqual (server.store.files.size, 0);
         assert.strictEqual ((await server.Send ('GET', '/api/share/' + model.shareToken, { cookie : owner })).status, 404);
+    });
+
+    it ('Replace File', async function () {
+        function GetKey (url)
+        {
+            return url.replace (/^https:\/\/storage.example\/(get|put)\//, '');
+        }
+
+        async function GetOpenedKey (model)
+        {
+            return GetKey ((await server.Send ('GET', '/api/share/' + model.shareToken, { cookie : owner })).body.url);
+        }
+
+        let model = await server.AddModel (owner, 'Model', { addEmails : ['a@example.com'] });
+        let path = '/api/admin/models/' + model.id;
+        let oldKey = await GetOpenedKey (model);
+        assert.strictEqual ((await server.Send ('POST', path + '/replace', { cookie : owner, body : { fileName : 'x.zip' } })).status, 400);
+
+        // An abandoned and an unfinished replacement doesn't affect the current file.
+        let abandoned = GetKey ((await server.Send ('POST', path + '/replace', { cookie : owner, body : { fileName : 'part.glb' } })).body.uploadUrl);
+        server.store.files.set (abandoned, 1);
+        let newKey = GetKey ((await server.Send ('POST', path + '/replace', { cookie : owner, body : { fileName : 'new.step' } })).body.uploadUrl);
+        assert.strictEqual ((await server.Send ('POST', path + '/complete', { cookie : owner })).status, 409);
+        assert.strictEqual (await GetOpenedKey (model), oldKey);
+
+        server.store.files.set (newKey, 99);
+        let completed = await server.Send ('POST', path + '/complete', { cookie : owner });
+        assert.deepStrictEqual (completed.body.model, { ...model, fileName : 'new.step', size : 99 });
+        assert.strictEqual (await GetOpenedKey (model), newKey);
+        assert.deepStrictEqual ([...server.store.files.keys ()], [newKey]);
+
+        // Completing again, for example after a lost answer, changes nothing.
+        assert.strictEqual ((await server.Send ('POST', path + '/complete', { cookie : owner })).status, 200);
+        assert.deepStrictEqual ([...server.store.files.keys ()], [newKey]);
     });
 
     it ('Concurrent Changes Are All Kept', async function () {

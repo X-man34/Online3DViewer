@@ -4,10 +4,12 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Direction } from '../geometry/geometry.js';
 import { Coord3D } from '../geometry/coord3d.js';
 import { FileSource } from '../io/fileutils.js';
+import { RGBColor } from '../model/color.js';
 import { MeshInstanceId } from '../model/meshinstance.js';
 import { MaterialType, MaterialSource } from '../model/material.js';
 import { ImportErrorCode } from '../import/importer.js';
 import { Unit } from '../model/unit.js';
+import { ConvertColorToThreeColor, ConvertThreeColorToColor } from './threeutils.js';
 
 // --- Lightweight wrappers that satisfy the OV model API surface used by the navigator/sidebar ---
 
@@ -143,6 +145,63 @@ class GltfFakeModel {
     EnumerateTriangleVertices () {}
 }
 
+// --- Colors ---
+
+// The viewer works with sRGB colors without color management, but colors are linear in glTF
+// files (except in textures), so they must be converted the same way as in ImporterGltf.
+export function ConvertGltfColors (gltf, defaultColor)
+{
+    // SolidWorks writes sRGB values to the file in spite of the specification.
+    const generator = (gltf.asset && gltf.asset.generator) || '';
+    const hasLinearColors = !generator.toUpperCase ().includes ('SOLIDWORKS');
+
+    const materials = new Set ();
+    const colorAttributes = new Set ();
+    gltf.scene.traverse ((obj) => {
+        if (!obj.material) {
+            return;
+        }
+        for (const material of Array.isArray (obj.material) ? obj.material : [obj.material]) {
+            materials.add (material);
+        }
+        if (obj.geometry.attributes.color) {
+            colorAttributes.add (obj.geometry.attributes.color);
+        }
+    });
+
+    for (const material of materials) {
+        for (const texture of [material.map, material.emissiveMap]) {
+            if (texture) {
+                texture.colorSpace = THREE.NoColorSpace;
+                texture.needsUpdate = true;
+            }
+        }
+        const isDefaultMaterial = gltf.parser.associations.get (material) === undefined;
+        if (isDefaultMaterial) {
+            // The default of glTF is a pure white metal, which is hard to see.
+            if (!material.vertexColors) {
+                material.color = ConvertColorToThreeColor (defaultColor);
+            }
+            material.metalness = 0.0;
+        } else if (hasLinearColors) {
+            material.color.convertLinearToSRGB ();
+            if (material.emissive) {
+                material.emissive.convertLinearToSRGB ();
+            }
+        }
+    }
+
+    if (hasLinearColors) {
+        const color = new THREE.Color ();
+        for (const attribute of colorAttributes) {
+            for (let i = 0; i < attribute.count; i++) {
+                color.fromBufferAttribute (attribute, i).convertLinearToSRGB ();
+                attribute.setXYZ (i, color.r, color.g, color.b);
+            }
+        }
+    }
+}
+
 // --- Loader ---
 
 export class GltfNativeLoader {
@@ -155,7 +214,7 @@ export class GltfNativeLoader {
         return this._inProgress;
     }
 
-    LoadModel (inputFiles, callbacks) {
+    LoadModel (inputFiles, settings, callbacks) {
         if (this._inProgress) {
             return;
         }
@@ -184,6 +243,7 @@ export class GltfNativeLoader {
             url,
             (gltf) => {
                 callbacks.onVisualizationStart ();
+                ConvertGltfColors (gltf, settings.defaultColor);
                 const importResult = this._BuildImportResult (gltf, inputFile.name);
                 callbacks.onModelFinished (importResult, importResult._threeScene);
                 this._inProgress = false;
@@ -283,8 +343,8 @@ export class GltfNativeLoader {
 
     _BuildMaterialDescriptor (threeMat) {
         const color = threeMat.color
-            ? { r : threeMat.color.r, g : threeMat.color.g, b : threeMat.color.b, Clone () { return { ...this }; } }
-            : { r : 0.8, g : 0.8, b : 0.8, Clone () { return { ...this }; } };
+            ? ConvertThreeColorToColor (threeMat.color)
+            : new RGBColor (200, 200, 200);
 
         return {
             name : threeMat.name || '',
