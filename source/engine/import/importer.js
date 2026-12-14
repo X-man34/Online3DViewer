@@ -104,6 +104,20 @@ export class Importer
         this.missingFiles = [];
     }
 
+    /**
+     * Makes the importer hold an earlier import again, without importing it. Used to show a model
+     * that was kept in memory, so later actions, like adding missing files, work on it.
+     * @param {ImporterFileList} fileList The file list of the earlier import.
+     * @param {ImportResult} importResult The result of the earlier import.
+     */
+    RestoreImport (fileList, importResult)
+    {
+        this.fileList = fileList;
+        this.model = importResult.model;
+        this.usedFiles = importResult.usedFiles;
+        this.missingFiles = importResult.missingFiles;
+    }
+
 	AddImporter (importer)
 	{
 		this.importers.push (importer);

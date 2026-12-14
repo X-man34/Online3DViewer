@@ -59,31 +59,54 @@ export class ThreeModelLoader
                 }
             },
             onImportSuccess : (importResult) => {
-                callbacks.onVisualizationStart ();
-                let params = new ModelToThreeConversionParams ();
-                params.forceMediumpForMaterials = this.hasHighpDriverIssue;
-                let output = new ModelToThreeConversionOutput ();
-                ConvertModelToThreeObject (importResult.model, params, output, {
-                    onTextureLoaded : () => {
-                        callbacks.onTextureLoaded ();
-                    },
-                    onModelLoaded : (threeObject) => {
-                        this.defaultMaterials = output.defaultMaterials;
-                        this.objectUrls = output.objectUrls;
-                        if (importResult.upVector === Direction.X) {
-                            let rotation = new THREE.Quaternion ().setFromAxisAngle (new THREE.Vector3 (0.0, 0.0, 1.0), Math.PI / 2.0);
-                            threeObject.quaternion.multiply (rotation);
-                        } else if (importResult.upVector === Direction.Z) {
-                            let rotation = new THREE.Quaternion ().setFromAxisAngle (new THREE.Vector3 (1.0, 0.0, 0.0), -Math.PI / 2.0);
-                            threeObject.quaternion.multiply (rotation);
-                        }
-                        callbacks.onModelFinished (importResult, threeObject);
-                        this.inProgress = false;
-                    }
-                });
+                this.ConvertImportResult (importResult, callbacks);
             },
             onImportError : (importError) => {
                 callbacks.onLoadError (importError);
+                this.inProgress = false;
+            }
+        });
+    }
+
+    /**
+     * Shows an earlier import again, without downloading or importing its files.
+     * @param {ImporterFileList} fileList The file list of the earlier import.
+     * @param {ImportResult} importResult The result of the earlier import.
+     * @param {object} callbacks The same callbacks as for LoadModel.
+     */
+    LoadImportResult (fileList, importResult, callbacks)
+    {
+        if (this.inProgress) {
+            return;
+        }
+        this.inProgress = true;
+        this.RevokeObjectUrls ();
+        callbacks.onLoadStart ();
+        this.importer.RestoreImport (fileList, importResult);
+        this.ConvertImportResult (importResult, callbacks);
+    }
+
+    ConvertImportResult (importResult, callbacks)
+    {
+        callbacks.onVisualizationStart ();
+        let params = new ModelToThreeConversionParams ();
+        params.forceMediumpForMaterials = this.hasHighpDriverIssue;
+        let output = new ModelToThreeConversionOutput ();
+        ConvertModelToThreeObject (importResult.model, params, output, {
+            onTextureLoaded : () => {
+                callbacks.onTextureLoaded ();
+            },
+            onModelLoaded : (threeObject) => {
+                this.defaultMaterials = output.defaultMaterials;
+                this.objectUrls = output.objectUrls;
+                if (importResult.upVector === Direction.X) {
+                    let rotation = new THREE.Quaternion ().setFromAxisAngle (new THREE.Vector3 (0.0, 0.0, 1.0), Math.PI / 2.0);
+                    threeObject.quaternion.multiply (rotation);
+                } else if (importResult.upVector === Direction.Z) {
+                    let rotation = new THREE.Quaternion ().setFromAxisAngle (new THREE.Vector3 (1.0, 0.0, 0.0), -Math.PI / 2.0);
+                    threeObject.quaternion.multiply (rotation);
+                }
+                callbacks.onModelFinished (importResult, threeObject);
                 this.inProgress = false;
             }
         });

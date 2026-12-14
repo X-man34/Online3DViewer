@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { Direction } from '../geometry/geometry.js';
 import { Coord3D } from '../geometry/coord3d.js';
-import { FileSource } from '../io/fileutils.js';
+import { FileSource, RequestUrl } from '../io/fileutils.js';
 import { RGBColor } from '../model/color.js';
 import { MeshInstanceId } from '../model/meshinstance.js';
 import { MaterialType, MaterialSource } from '../model/material.js';
@@ -231,33 +231,52 @@ export class GltfNativeLoader {
         dracoLoader.setDecoderPath ('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
         loader.setDRACOLoader (dracoLoader);
 
-        let url;
-        if (inputFile.source === FileSource.Url) {
-            url = inputFile.data;
-        } else {
+        const onLoad = (gltf) => {
+            callbacks.onVisualizationStart ();
+            ConvertGltfColors (gltf, settings.defaultColor);
+            const importResult = this._BuildImportResult (gltf, inputFile.name);
+            callbacks.onModelFinished (importResult, importResult._threeScene);
+            this._inProgress = false;
+        };
+        const onError = (error) => {
+            callbacks.onLoadError ({
+                mainFile : inputFile.name,
+                code : ImportErrorCode.ImportFailed,
+                message : String (error)
+            });
+            this._inProgress = false;
+        };
+
+        if (inputFile.source !== FileSource.Url) {
             this._objectUrl = URL.createObjectURL (inputFile.data);
-            url = this._objectUrl;
+            loader.load (this._objectUrl, onLoad, null, onError);
+            return;
         }
 
-        loader.load (
-            url,
-            (gltf) => {
-                callbacks.onVisualizationStart ();
-                ConvertGltfColors (gltf, settings.defaultColor);
-                const importResult = this._BuildImportResult (gltf, inputFile.name);
-                callbacks.onModelFinished (importResult, importResult._threeScene);
-                this._inProgress = false;
-            },
-            null,
-            (error) => {
-                callbacks.onLoadError ({
-                    mainFile : inputFile.name,
-                    code : ImportErrorCode.ImportFailed,
-                    message : String (error)
-                });
-                this._inProgress = false;
+        // Files from a url are downloaded here, and the content is kept on the input file, so the
+        // caller can cache it. Content that is already there is used without downloading.
+        const url = inputFile.data;
+        const resourcePath = THREE.LoaderUtils.extractUrlBase (url);
+        const parse = (content) => {
+            inputFile.content = content;
+            try {
+                loader.parse (content, resourcePath, onLoad, onError);
+            } catch (error) {
+                onError (error);
             }
-        );
+        };
+        if (inputFile.content !== undefined && inputFile.content !== null) {
+            parse (inputFile.content);
+            return;
+        }
+        RequestUrl (url, () => {}).then (parse).catch (() => {
+            callbacks.onLoadError ({
+                mainFile : inputFile.name,
+                code : ImportErrorCode.FailedToLoadFile,
+                message : null
+            });
+            this._inProgress = false;
+        });
     }
 
     _BuildImportResult (gltf, fileName) {
