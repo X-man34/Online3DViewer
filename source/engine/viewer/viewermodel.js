@@ -233,6 +233,13 @@ export class ViewerMainModel
         return this.sectionPlanes.length > 0;
     }
 
+    GetClippingPlanes ()
+    {
+        return this.sectionPlanes.map ((sectionPlane) => {
+            return sectionPlane.plane;
+        });
+    }
+
     UpdateSectionClipping ()
     {
         let clippingPlanes = this.sectionPlanes.map ((sectionPlane) => {

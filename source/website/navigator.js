@@ -1,37 +1,26 @@
 import { NavigatorMeshesPanel } from './navigatormeshespanel.js';
+import { NavigatorItemRecurse } from './navigatoritems.js';
 
-export const SelectionType =
+export const SelectionMode =
 {
-    Material : 1,
-    Mesh : 2
+    Replace : 0,
+    Toggle : 1,
+    Add : 2
 };
 
-export class Selection
+// Ctrl or Cmd toggles parts in the selection, Shift adds them, a plain click replaces it.
+export function GetSelectionModeFromEvent (ev)
 {
-    constructor (type, data)
-    {
-        this.type = type;
-        this.materialIndex = null;
-        this.meshInstanceId = null;
-        if (this.type === SelectionType.Material) {
-            this.materialIndex = data;
-        } else if (this.type === SelectionType.Mesh) {
-            this.meshInstanceId = data;
-        }
+    if (ev === undefined || ev === null) {
+        return SelectionMode.Replace;
     }
-
-    IsEqual (rhs)
-    {
-        if (this.type !== rhs.type) {
-            return false;
-        }
-        if (this.type === SelectionType.Material) {
-            return this.materialIndex === rhs.materialIndex;
-        } else if (this.type === SelectionType.Mesh) {
-            return this.meshInstanceId.IsEqual (rhs.meshInstanceId);
-        }
-        return false;
+    if (ev.ctrlKey || ev.metaKey) {
+        return SelectionMode.Toggle;
     }
+    if (ev.shiftKey) {
+        return SelectionMode.Add;
+    }
+    return SelectionMode.Replace;
 }
 
 // Owns the parts tree and the current selection.
@@ -41,7 +30,8 @@ export class Navigator
     {
         this.partsDiv = partsDiv;
         this.callbacks = null;
-        this.selection = null;
+        this.selectedMeshes = new Map ();
+        this.selectedMaterialIndex = null;
         this.tempSelectedMeshId = null;
 
         this.meshesPanel = new NavigatorMeshesPanel (this.partsDiv);
@@ -57,14 +47,31 @@ export class Navigator
                 this.tempSelectedMeshId = meshInstanceId;
                 this.callbacks.onMeshSelectionChanged ();
             },
-            onMeshSelected : (meshId) => {
-                this.SetSelection (new Selection (SelectionType.Mesh, meshId));
+            onMeshSelected : (meshId, ev) => {
+                this.SelectMeshes ([meshId], GetSelectionModeFromEvent (ev), false);
+            },
+            onMeshContextMenu : (meshId, ev) => {
+                if (!this.IsMeshSelected (meshId)) {
+                    this.SelectMeshes ([meshId], SelectionMode.Replace, false);
+                }
+                this.callbacks.onTreeContextMenu (ev);
             },
             onMeshShowHide : (meshId) => {
                 this.ToggleMeshVisibility (meshId);
             },
             onMeshFitToWindow : (meshId) => {
                 this.FitMeshToWindow (meshId);
+            },
+            onNodeSelected : (nodeId, ev) => {
+                this.SelectMeshes (this.GetNodeMeshIds (nodeId), GetSelectionModeFromEvent (ev), false);
+            },
+            onNodeContextMenu : (nodeId, ev) => {
+                let meshIds = this.GetNodeMeshIds (nodeId);
+                let allSelected = meshIds.every ((meshId) => this.IsMeshSelected (meshId));
+                if (!allSelected) {
+                    this.SelectMeshes (meshIds, SelectionMode.Replace, false);
+                }
+                this.callbacks.onTreeContextMenu (ev);
             },
             onNodeShowHide : (nodeId) => {
                 this.ToggleNodeVisibility (nodeId);
@@ -73,10 +80,10 @@ export class Navigator
                 this.FitNodeToWindow (nodeId);
             },
             onMaterialSelected : (materialIndex) => {
-                this.SetSelection (new Selection (SelectionType.Material, materialIndex));
+                this.SelectMaterial (materialIndex);
             },
             onViewTypeChanged : () => {
-                this.SetSelection (null);
+                this.ClearSelection ();
             }
         });
     }
@@ -90,6 +97,11 @@ export class Navigator
     {
         this.meshesPanel.Fill (importResult);
         this.OnSelectionChanged ();
+    }
+
+    GetMeshItem (meshInstanceId)
+    {
+        return this.meshesPanel.GetMeshItem (meshInstanceId);
     }
 
     MeshItemCount ()
@@ -136,63 +148,153 @@ export class Navigator
         this.callbacks.onMeshVisibilityChanged ();
     }
 
-    GetSelectedMeshId ()
+    SetMeshesVisible (meshIds, visible)
     {
-        if (this.tempSelectedMeshId !== null) {
-            return this.tempSelectedMeshId;
+        for (let meshId of meshIds) {
+            this.meshesPanel.GetMeshItem (meshId).SetVisible (visible, NavigatorItemRecurse.Parents);
         }
-        if (this.selection === null || this.selection.type !== SelectionType.Mesh) {
-            return null;
-        }
-        return this.selection.meshInstanceId;
+        this.callbacks.onMeshVisibilityChanged ();
     }
 
-    SetSelection (selection)
+    IsolateMeshes (meshIds)
     {
-        function SetEntitySelection (navigator, selection, select)
-        {
-            if (selection.type === SelectionType.Mesh) {
-                navigator.meshesPanel.GetMeshItem (selection.meshInstanceId).SetSelected (select);
+        this.meshesPanel.ShowAllMeshes (false);
+        for (let meshId of meshIds) {
+            this.meshesPanel.GetMeshItem (meshId).SetVisible (true, NavigatorItemRecurse.Parents);
+        }
+        this.callbacks.onMeshVisibilityChanged ();
+    }
+
+    AreOnlyMeshesVisible (meshIds)
+    {
+        let keys = new Set (meshIds.map ((meshId) => meshId.GetKey ()));
+        let result = true;
+        this.meshesPanel.EnumerateMeshItems ((meshItem) => {
+            let key = meshItem.GetMeshInstanceId ().GetKey ();
+            if (meshItem.IsVisible () !== keys.has (key)) {
+                result = false;
+                return false;
+            }
+            return true;
+        });
+        return result;
+    }
+
+    FitMeshesToWindow (meshIds)
+    {
+        this.callbacks.fitMeshesToWindow (new Set (meshIds));
+    }
+
+    GetNodeMeshIds (nodeId)
+    {
+        let meshIds = [];
+        let nodeItem = this.meshesPanel.GetNodeItem (nodeId);
+        nodeItem.EnumerateMeshItems ((meshItem) => {
+            meshIds.push (meshItem.GetMeshInstanceId ());
+        });
+        return meshIds;
+    }
+
+    // The meshes to draw with a highlight: the selection, or a mesh hovered in a list.
+    IsMeshHighlighted (meshInstanceId)
+    {
+        if (this.tempSelectedMeshId !== null) {
+            return this.tempSelectedMeshId.IsEqual (meshInstanceId);
+        }
+        return this.IsMeshSelected (meshInstanceId);
+    }
+
+    IsMeshSelected (meshInstanceId)
+    {
+        return this.selectedMeshes.has (meshInstanceId.GetKey ());
+    }
+
+    GetSelectedMeshIds ()
+    {
+        return Array.from (this.selectedMeshes.values ());
+    }
+
+    GetSelectedMaterialIndex ()
+    {
+        return this.selectedMaterialIndex;
+    }
+
+    HasSelection ()
+    {
+        return this.selectedMeshes.size > 0 || this.selectedMaterialIndex !== null;
+    }
+
+    SelectMeshes (meshIds, mode, scrollIntoView)
+    {
+        let newSelection = new Map ();
+        if (mode !== SelectionMode.Replace) {
+            newSelection = new Map (this.selectedMeshes);
+        }
+        if (mode === SelectionMode.Toggle) {
+            let allSelected = meshIds.length > 0 && meshIds.every ((meshId) => newSelection.has (meshId.GetKey ()));
+            for (let meshId of meshIds) {
+                if (allSelected) {
+                    newSelection.delete (meshId.GetKey ());
+                } else {
+                    newSelection.set (meshId.GetKey (), meshId);
+                }
+            }
+        } else {
+            for (let meshId of meshIds) {
+                newSelection.set (meshId.GetKey (), meshId);
             }
         }
 
-        let oldSelection = this.selection;
-        if (oldSelection !== null) {
-            SetEntitySelection (this, oldSelection, false);
+        for (let [key, meshId] of this.selectedMeshes) {
+            if (!newSelection.has (key)) {
+                this.meshesPanel.GetMeshItem (meshId).SetSelected (false, false);
+            }
+        }
+        let lastNewMeshId = null;
+        for (let [key, meshId] of newSelection) {
+            if (!this.selectedMeshes.has (key)) {
+                this.meshesPanel.GetMeshItem (meshId).SetSelected (true, false);
+                lastNewMeshId = meshId;
+            }
+        }
+        if (scrollIntoView && lastNewMeshId !== null) {
+            this.meshesPanel.GetMeshItem (lastNewMeshId).SetSelected (true, true);
         }
 
-        this.selection = selection;
+        this.selectedMeshes = newSelection;
+        this.selectedMaterialIndex = null;
         this.tempSelectedMeshId = null;
-
-        if (this.selection !== null) {
-            if (oldSelection !== null && oldSelection.IsEqual (this.selection)) {
-                this.selection = null;
-            } else {
-                SetEntitySelection (this, this.selection, true);
-            }
-        }
-
+        this.meshesPanel.UpdateNodeSelection ();
         this.OnSelectionChanged ();
-        this.callbacks.onMeshSelectionChanged ();
+    }
+
+    SelectMaterial (materialIndex)
+    {
+        this.SelectMeshes ([], SelectionMode.Replace, false);
+        this.selectedMaterialIndex = materialIndex;
+        this.OnSelectionChanged ();
+    }
+
+    ClearSelection ()
+    {
+        if (!this.HasSelection () && this.tempSelectedMeshId === null) {
+            return;
+        }
+        this.SelectMeshes ([], SelectionMode.Replace, false);
     }
 
     OnSelectionChanged ()
     {
-        if (this.selection === null) {
-            this.callbacks.onSelectionCleared ();
-        } else if (this.selection.type === SelectionType.Material) {
-            this.callbacks.onMaterialSelected (this.selection.materialIndex);
-        } else if (this.selection.type === SelectionType.Mesh) {
-            this.callbacks.onMeshSelected (this.selection.meshInstanceId);
-        }
         this.UpdatePanels ();
+        this.callbacks.onSelectionChanged ();
+        this.callbacks.onMeshSelectionChanged ();
     }
 
     UpdatePanels ()
     {
         let meshInstanceId = null;
-        if (this.selection !== null && this.selection.type === SelectionType.Mesh) {
-            meshInstanceId = this.selection.meshInstanceId;
+        if (this.selectedMeshes.size === 1) {
+            meshInstanceId = this.GetSelectedMeshIds ()[0];
         }
         let usedByMaterials = this.callbacks.getMaterialsForMesh (meshInstanceId);
         this.meshesPanel.UpdateMaterialList (usedByMaterials);
@@ -216,7 +318,8 @@ export class Navigator
     Clear ()
     {
         this.meshesPanel.Clear ();
-        this.selection = null;
+        this.selectedMeshes = new Map ();
+        this.selectedMaterialIndex = null;
         this.tempSelectedMeshId = null;
     }
 }

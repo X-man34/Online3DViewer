@@ -41,9 +41,17 @@ export class MeshItem extends TreeViewButtonItem
         });
         this.AppendButton (this.showHideButton);
 
-        this.OnClick (() => {
-            callbacks.onSelected (this.meshInstanceId);
+        this.OnClick ((ev) => {
+            callbacks.onSelected (this.meshInstanceId, ev);
         });
+        this.OnDoubleClick (() => {
+            callbacks.onFitToWindow (this.meshInstanceId);
+        });
+        if (IsDefined (callbacks.onContextMenu)) {
+            this.OnContextMenu ((ev) => {
+                callbacks.onContextMenu (this.meshInstanceId, ev);
+            });
+        }
     }
 
     GetMeshInstanceId ()
@@ -96,6 +104,20 @@ export class NodeItem extends TreeViewGroupButtonItem
             this.callbacks.onShowHide (nodeId);
         });
         this.AppendButton (this.showHideButton);
+
+        if (IsDefined (this.callbacks.onSelected)) {
+            this.SetRowClickHandler ((ev) => {
+                this.callbacks.onSelected (nodeId, ev);
+            });
+            this.OnDoubleClick (() => {
+                this.callbacks.onFitToWindow (nodeId);
+            });
+        }
+        if (IsDefined (this.callbacks.onContextMenu)) {
+            this.OnContextMenu ((ev) => {
+                this.callbacks.onContextMenu (nodeId, ev);
+            });
+        }
     }
 
     GetNodeId ()

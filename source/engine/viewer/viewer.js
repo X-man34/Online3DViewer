@@ -7,6 +7,7 @@ import { GetDomElementInnerDimensions } from './domutils.js';
 import { Navigation } from './navigation.js';
 import { ShadingModel } from './shadingmodel.js';
 import { ViewerModel, ViewerMainModel } from './viewermodel.js';
+import { OutlineDepthLayer, OutlineMaskLayer, OutlineRenderer } from './outlinerenderer.js';
 
 import * as THREE from 'three';
 
@@ -234,6 +235,8 @@ export class Viewer
         this.navigation = null;
         this.upVector = null;
         this.axisTriad = null;
+        this.outlineRenderer = null;
+        this.hasOutline = false;
         this.settings = {
             animationSteps : 40
         };
@@ -267,6 +270,7 @@ export class Viewer
         this.InitNavigation ();
         this.InitShading ();
         this.InitAxisTriad ();
+        this.outlineRenderer = new OutlineRenderer ();
 
         this.Render ();
     }
@@ -577,11 +581,15 @@ export class Viewer
 
         this.shadingModel.UpdateByCamera (navigationCamera);
         this.renderer.render (this.scene, this.camera);
+        if (this.hasOutline) {
+            this.outlineRenderer.Render (this.renderer, this.scene, this.camera, this.mainModel.GetClippingPlanes ());
+        }
         this.RenderAxisTriad ();
     }
 
     SetMainObject (object)
     {
+        this.hasOutline = false;
         const shadingType = GetShadingTypeOfObject (object);
         this.mainModel.SetMainObject (object);
         this.shadingModel.SetShadingType (shadingType);
@@ -597,6 +605,7 @@ export class Viewer
 
     Clear ()
     {
+        this.hasOutline = false;
         this.mainModel.Clear ();
         this.extraModel.Clear ();
         this.Render ();
@@ -645,6 +654,28 @@ export class Viewer
         });
         this.mainModel.UpdateSectionClipping ();
 
+        this.Render ();
+    }
+
+    /**
+     * Draws an outline around the visible part of some meshes, and keeps their own colors.
+     * @param {RGBColor} outlineColor The color of the outline.
+     * @param {function(object): boolean} isOutlined Gets the user data of a mesh, and returns
+     * if it needs an outline.
+     */
+    SetMeshesOutline (outlineColor, isOutlined)
+    {
+        this.hasOutline = false;
+        this.outlineRenderer.SetColor (outlineColor);
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            mesh.layers.enable (OutlineDepthLayer);
+            if (isOutlined (mesh.userData)) {
+                mesh.layers.enable (OutlineMaskLayer);
+                this.hasOutline = true;
+            } else {
+                mesh.layers.disable (OutlineMaskLayer);
+            }
+        });
         this.Render ();
     }
 
@@ -832,6 +863,7 @@ export class Viewer
     Destroy ()
     {
         this.Clear ();
+        this.outlineRenderer.Dispose ();
         this.renderer.dispose ();
     }
 }

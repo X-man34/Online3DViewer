@@ -332,8 +332,11 @@ export class NavigatorMeshesPanel extends NavigatorPanel
                 onFitToWindow : (selectedMeshId) => {
                     panel.callbacks.onMeshFitToWindow (selectedMeshId);
                 },
-                onSelected : (selectedMeshId) => {
-                    panel.callbacks.onMeshSelected (selectedMeshId);
+                onSelected : (selectedMeshId, ev) => {
+                    panel.callbacks.onMeshSelected (selectedMeshId, ev);
+                },
+                onContextMenu : (selectedMeshId, ev) => {
+                    panel.callbacks.onMeshContextMenu (selectedMeshId, ev);
                 }
             });
             panel.meshInstanceIdToItem.set (meshInstanceId.GetKey (), meshItem);
@@ -350,6 +353,12 @@ export class NavigatorMeshesPanel extends NavigatorPanel
                 },
                 onFitToWindow : (selectedNodeId) => {
                     panel.callbacks.onNodeFitToWindow (selectedNodeId);
+                },
+                onSelected : (selectedNodeId, ev) => {
+                    panel.callbacks.onNodeSelected (selectedNodeId, ev);
+                },
+                onContextMenu : (selectedNodeId, ev) => {
+                    panel.callbacks.onNodeContextMenu (selectedNodeId, ev);
                 }
             });
             panel.nodeIdToItem.set (nodeId, nodeItem);
@@ -403,6 +412,38 @@ export class NavigatorMeshesPanel extends NavigatorPanel
         let rootNode = model.GetRootNode ();
         this.rootItem = CreateDummyRootItem (this, rootNode);
         AddModelNodeToTree (this, model, rootNode, this.rootItem, this.mode);
+    }
+
+    // A group row is shown as selected when every part in it is selected.
+    UpdateNodeSelection ()
+    {
+        function UpdateNode (nodeItem)
+        {
+            let hasMesh = false;
+            let allSelected = true;
+            for (let child of nodeItem.GetChildren ()) {
+                if (child instanceof NodeItem) {
+                    let childState = UpdateNode (child);
+                    hasMesh = hasMesh || childState.hasMesh;
+                    allSelected = allSelected && (!childState.hasMesh || childState.allSelected);
+                } else if (child instanceof MeshItem) {
+                    hasMesh = true;
+                    allSelected = allSelected && child.IsSelected ();
+                }
+            }
+            let selected = hasMesh && allSelected;
+            if (selected !== nodeItem.IsSelected ()) {
+                nodeItem.SetSelected (selected, false);
+            }
+            return {
+                hasMesh : hasMesh,
+                allSelected : allSelected
+            };
+        }
+
+        if (this.rootItem !== null) {
+            UpdateNode (this.rootItem);
+        }
     }
 
     UpdateMaterialList (materialInfoArray)

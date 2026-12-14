@@ -8,10 +8,10 @@ import { AddDiv, AddDomElement, ShowDomElement, SetDomElementOuterHeight, Create
 import { FloatingPanelHost } from './floatingpanel.js';
 import { NavigatorFilesPanel } from './navigatorfilespanel.js';
 import { CallApi, GetModelLink } from './apiclient.js';
-import { CalculatePopupPositionToScreen, ShowListPopup, ShowMessageDialog } from './dialogs.js';
+import { CalculatePopupPositionToScreen, ShowMessageDialog } from './dialogs.js';
 import { HandleEvent } from './eventhandler.js';
 import { HashHandler } from './hashhandler.js';
-import { Navigator, Selection, SelectionType } from './navigator.js';
+import { GetSelectionModeFromEvent, Navigator, SelectionMode } from './navigator.js';
 import { CameraSettings, Settings, Theme } from './settings.js';
 import { Sidebar } from './sidebar.js';
 import { CreateDefaultSectionSettings, SectionViewPanel } from './sectionviewpanel.js';
@@ -20,8 +20,8 @@ import { ThreeModelLoaderUI } from './threemodelloaderui.js';
 import { Toolbar } from './toolbar.js';
 import { DownloadModel, ShowExportDialog } from './exportdialog.js';
 import { ShowSnapshotDialog } from './snapshotdialog.js';
-import { AddCopyButton, AddSvgIconElement, AddTextDiv, GetFilesFromDataTransfer, InstallTooltip, SetSvgIconImageElement } from './utils.js';
-import { ShowMenuBelowElement } from './menu.js';
+import { AddCopyButton, AddSvgIconElement, AddTextDiv, GetFilesFromDataTransfer, GetMaterialName, InstallTooltip, SetSvgIconImageElement } from './utils.js';
+import { ShowMenu, ShowMenuBelowElement } from './menu.js';
 import { ShowOpenUrlDialog } from './openurldialog.js';
 import { ShowSharingDialog } from './sharingdialog.js';
 import { ShowModelLinkDialog, ShowModelShareDialog } from './modelsharedialog.js';
@@ -192,6 +192,12 @@ export class Website
         this.modelLoaderUI = new ThreeModelLoaderUI ();
         this.themeHandler = new ThemeHandler ();
         this.highlightColor = new RGBColor (142, 201, 240);
+        this.outlineColor = new RGBColor (51, 147, 189);
+        this.selectionChipDiv = AddDiv (this.parameters.mainDiv, 'ov_selection_chip');
+        this.hoverLabelDiv = AddDiv (this.parameters.mainDiv, 'ov_hover_label');
+        this.hoverTimer = null;
+        ShowDomElement (this.selectionChipDiv, false);
+        ShowDomElement (this.hoverLabelDiv, false);
         this.uiState = WebsiteUIState.Undefined;
         this.layouter = new WebsiteLayouter (this.parameters, this.panelHost, this.viewer, this.measureTool);
         this.model = null;
@@ -225,6 +231,7 @@ export class Website
         this.InitNavigator ();
         this.InitCookieConsent ();
         this.InitAccount ();
+        this.InitKeyboard ();
         this.UpdateModelLibrary ();
 
         this.viewer.SetMouseClickHandler (this.OnModelClicked.bind (this));
@@ -299,6 +306,8 @@ export class Website
         this.parameters.fileNameDiv.innerHTML = '';
 
         this.panelHost.Close ();
+        this.HideHoverLabel ();
+        ShowDomElement (this.selectionChipDiv, false);
         this.navigator.Clear ();
         this.sidebar.Clear ();
         this.filesPanel.Clear ();
@@ -325,7 +334,7 @@ export class Website
         this.FitModelToWindow (true);
     }
 
-    OnModelClicked (button, mouseCoordinates)
+    OnModelClicked (button, mouseCoordinates, ev)
     {
         if (button !== 1) {
             return;
@@ -336,11 +345,18 @@ export class Website
             return;
         }
 
+        if (this.componentDragController.IsActive ()) {
+            return;
+        }
+
+        let selectionMode = GetSelectionModeFromEvent (ev);
         let meshUserData = this.viewer.GetMeshUserDataUnderMouse (IntersectionMode.MeshAndLine, mouseCoordinates);
         if (meshUserData === null) {
-            this.navigator.SetSelection (null);
+            if (selectionMode === SelectionMode.Replace) {
+                this.navigator.ClearSelection ();
+            }
         } else {
-            this.navigator.SetSelection (new Selection (SelectionType.Mesh, meshUserData.originalMeshInstance.id));
+            this.navigator.SelectMeshes ([meshUserData.originalMeshInstance.id], selectionMode, true);
         }
     }
 
@@ -348,7 +364,83 @@ export class Website
     {
         if (this.measureTool.IsActive ()) {
             this.measureTool.MouseMove (mouseCoordinates);
+            return;
         }
+        this.HideHoverLabel ();
+        if (this.navigator.MeshItemCount () < 2 || this.componentDragController.IsActive ()) {
+            return;
+        }
+        // Wait until the mouse rests, so moving over a large model doesn't cast a ray on every move.
+        this.hoverTimer = setTimeout (() => {
+            this.hoverTimer = null;
+            this.ShowHoverLabel (mouseCoordinates);
+        }, 700);
+    }
+
+    ShowHoverLabel (mouseCoordinates)
+    {
+        let meshUserData = this.viewer.GetMeshUserDataUnderMouse (IntersectionMode.MeshOnly, mouseCoordinates);
+        if (meshUserData === null) {
+            return;
+        }
+        let meshItem = this.navigator.GetMeshItem (meshUserData.originalMeshInstance.id);
+        if (meshItem === undefined) {
+            return;
+        }
+        this.hoverLabelDiv.innerHTML = '';
+        this.hoverLabelDiv.textContent = meshItem.name;
+        ShowDomElement (this.hoverLabelDiv, true);
+        let railWidth = GetDomElementOuterWidth (this.parameters.toolRailDiv);
+        let left = railWidth + mouseCoordinates.x + 14;
+        let maxLeft = window.innerWidth - this.hoverLabelDiv.offsetWidth - 8;
+        this.hoverLabelDiv.style.left = Math.min (left, maxLeft) + 'px';
+        this.hoverLabelDiv.style.top = (mouseCoordinates.y + 14) + 'px';
+    }
+
+    HideHoverLabel ()
+    {
+        if (this.hoverTimer !== null) {
+            clearTimeout (this.hoverTimer);
+            this.hoverTimer = null;
+        }
+        ShowDomElement (this.hoverLabelDiv, false);
+    }
+
+    UpdateSelectionChip ()
+    {
+        let meshIds = this.navigator.GetSelectedMeshIds ();
+        let materialIndex = this.navigator.GetSelectedMaterialIndex ();
+        let text = null;
+        if (meshIds.length === 1) {
+            text = this.navigator.GetMeshItem (meshIds[0]).name;
+        } else if (meshIds.length > 1) {
+            text = FLoc ('{0} parts selected', meshIds.length);
+        } else if (materialIndex !== null && this.model !== null) {
+            text = GetMaterialName (this.model.GetMaterial (materialIndex).name);
+        }
+        if (text === null) {
+            ShowDomElement (this.selectionChipDiv, false);
+            return;
+        }
+        this.selectionChipDiv.textContent = text;
+        ShowDomElement (this.selectionChipDiv, true);
+    }
+
+    OnSelectionChanged ()
+    {
+        if (this.model === null) {
+            return;
+        }
+        let meshIds = this.navigator.GetSelectedMeshIds ();
+        let materialIndex = this.navigator.GetSelectedMaterialIndex ();
+        if (meshIds.length === 1) {
+            this.sidebar.AddObject3DProperties (this.model, this.model.GetMeshInstance (meshIds[0]));
+        } else if (materialIndex !== null) {
+            this.sidebar.AddMaterialProperties (this.model.GetMaterial (materialIndex));
+        } else {
+            this.sidebar.AddObject3DProperties (this.model, this.model);
+        }
+        this.UpdateSelectionChip ();
     }
 
     OnModelDragMouseDown (mouseCoordinates, button)
@@ -374,64 +466,115 @@ export class Website
 
     OnModelContextMenu (globalMouseCoordinates, mouseCoordinates)
     {
+        if (this.measureTool.IsActive () || this.componentDragController.IsActive ()) {
+            return;
+        }
         let meshUserData = this.viewer.GetMeshUserDataUnderMouse (IntersectionMode.MeshAndLine, mouseCoordinates);
-        let items = [];
         if (meshUserData === null) {
+            this.ShowBackgroundContextMenu (globalMouseCoordinates);
+            return;
+        }
+        let meshInstanceId = meshUserData.originalMeshInstance.id;
+        if (!this.navigator.IsMeshSelected (meshInstanceId)) {
+            this.navigator.SelectMeshes ([meshInstanceId], SelectionMode.Replace, true);
+        }
+        this.ShowSelectionContextMenu (globalMouseCoordinates);
+    }
+
+    ShowContextMenu (globalMouseCoordinates, items)
+    {
+        ShowMenu (items, (contentDiv) => {
+            return CalculatePopupPositionToScreen (globalMouseCoordinates, contentDiv);
+        });
+    }
+
+    ShowSelectionContextMenu (globalMouseCoordinates)
+    {
+        let meshIds = this.navigator.GetSelectedMeshIds ();
+        if (meshIds.length === 0) {
+            this.ShowBackgroundContextMenu (globalMouseCoordinates);
+            return;
+        }
+        let items = [];
+        items.push ({
+            name : meshIds.length === 1 ? Loc ('Hide') : Loc ('Hide selected'),
+            icon : 'hidden',
+            shortcut : 'H',
+            onClick : () => {
+                this.navigator.SetMeshesVisible (meshIds, false);
+            }
+        });
+        if (this.navigator.MeshItemCount () > 1) {
+            let isIsolated = this.navigator.AreOnlyMeshesVisible (meshIds);
             items.push ({
-                name : Loc ('Fit model to window'),
+                name : Loc ('Hide others'),
+                icon : 'isolate',
+                disabled : isIsolated,
+                onClick : () => {
+                    this.navigator.IsolateMeshes (meshIds);
+                }
+            });
+        }
+        items.push ({
+            name : Loc ('Show all'),
+            icon : 'visible',
+            shortcut : 'Shift+H',
+            disabled : !this.navigator.HasHiddenMesh (),
+            onClick : () => {
+                this.navigator.ShowAllMeshes (true);
+            }
+        });
+        items.push ({ separator : true });
+        items.push ({
+            name : Loc ('Zoom to selection'),
+            icon : 'fit',
+            onClick : () => {
+                this.navigator.FitMeshesToWindow (meshIds);
+            }
+        });
+        items.push ({
+            name : Loc ('Show in parts list'),
+            icon : 'meshes',
+            onClick : () => {
+                this.panelHost.Open ('parts');
+                this.navigator.GetMeshItem (meshIds[meshIds.length - 1]).SetSelected (true, true);
+            }
+        });
+        items.push ({
+            name : Loc ('Clear selection'),
+            icon : 'close',
+            shortcut : 'Esc',
+            onClick : () => {
+                this.navigator.ClearSelection ();
+            }
+        });
+        this.ShowContextMenu (globalMouseCoordinates, items);
+    }
+
+    ShowBackgroundContextMenu (globalMouseCoordinates)
+    {
+        let items = [
+            {
+                name : Loc ('Show all'),
+                icon : 'visible',
+                shortcut : 'Shift+H',
+                disabled : !this.navigator.HasHiddenMesh (),
+                onClick : () => {
+                    this.navigator.ShowAllMeshes (true);
+                }
+            },
+            {
+                name : Loc ('Zoom to fit'),
                 icon : 'fit',
+                shortcut : 'F',
                 onClick : () => {
                     this.FitModelToWindow (false);
                 }
-            });
-            if (this.navigator.HasHiddenMesh ()) {
-                items.push ({
-                    name : Loc ('Show all meshes'),
-                    icon : 'visible',
-                    onClick : () => {
-                        this.navigator.ShowAllMeshes (true);
-                    }
-                });
-            }
-        } else {
-            items.push ({
-                name : Loc ('Hide mesh'),
-                icon : 'hidden',
-                onClick : () => {
-                    this.navigator.ToggleMeshVisibility (meshUserData.originalMeshInstance.id);
-                }
-            });
-            items.push ({
-                name : Loc ('Fit mesh to window'),
-                icon : 'fit',
-                onClick : () => {
-                    this.navigator.FitMeshToWindow (meshUserData.originalMeshInstance.id);
-                }
-            });
-            if (this.navigator.MeshItemCount () > 1) {
-                let isMeshIsolated = this.navigator.IsMeshIsolated (meshUserData.originalMeshInstance.id);
-                items.push ({
-                    name : isMeshIsolated ? Loc ('Remove isolation') : Loc ('Isolate mesh'),
-                    icon : isMeshIsolated ? 'deisolate' : 'isolate',
-                    onClick : () => {
-                        if (isMeshIsolated) {
-                            this.navigator.ShowAllMeshes (true);
-                        } else {
-                            this.navigator.IsolateMesh (meshUserData.originalMeshInstance.id);
-                        }
-                    }
-                });
-            }
-        }
-        ShowListPopup (items, {
-            calculatePosition : (contentDiv) => {
-                return CalculatePopupPositionToScreen (globalMouseCoordinates, contentDiv);
             },
-            onClick : (index) => {
-                let clickedItem = items[index];
-                clickedItem.onClick ();
-            }
-        });
+            { separator : true },
+            ...this.GetStandardViewItems ()
+        ];
+        this.ShowContextMenu (globalMouseCoordinates, items);
     }
 
     OnHashChange ()
@@ -713,12 +856,8 @@ export class Website
 
     UpdateMeshesSelection ()
     {
-        let selectedMeshId = this.navigator.GetSelectedMeshId ();
-        this.viewer.SetMeshesHighlight (this.highlightColor, (meshUserData) => {
-            if (selectedMeshId !== null && meshUserData.originalMeshInstance.id.IsEqual (selectedMeshId)) {
-                return true;
-            }
-            return false;
+        this.viewer.SetMeshesOutline (this.outlineColor, (meshUserData) => {
+            return this.navigator.IsMeshHighlighted (meshUserData.originalMeshInstance.id);
         });
     }
 
@@ -837,7 +976,7 @@ export class Website
 
     OpenSectionViewPanel (panel)
     {
-        this.navigator.SetSelection (null);
+        this.navigator.ClearSelection ();
         this.sectionPreviousSettings = this.sectionSettings.Clone ();
         let previewSettings = this.sectionSettings.Clone ();
         previewSettings.enabled = true;
@@ -912,7 +1051,7 @@ export class Website
     SetComponentDragMode (isActive)
     {
         if (isActive) {
-            this.navigator.SetSelection (null);
+            this.navigator.ClearSelection ();
         }
         this.componentDragController.SetActive (isActive);
     }
@@ -948,7 +1087,7 @@ export class Website
         let measurePanel = this.panelHost.AddPanel ('measure', 'measure', Loc ('Measure'), {
             onOpen : () => {
                 HandleEvent ('measure_tool_activated', 'on');
-                this.navigator.SetSelection (null);
+                this.navigator.ClearSelection ();
                 this.measureTool.SetActive (true);
             },
             onClose : () => {
@@ -1029,6 +1168,12 @@ export class Website
     {
         let canvas = AddDomElement (this.parameters.viewerDiv, 'canvas');
         this.viewer.Init (canvas);
+        canvas.addEventListener ('mouseleave', () => {
+            this.HideHoverLabel ();
+        });
+        canvas.addEventListener ('mousedown', () => {
+            this.HideHoverLabel ();
+        });
         this.viewer.SetEdgeSettings (this.settings.edgeSettings);
         this.viewer.SetBackgroundColor (this.settings.backgroundColor);
         this.viewer.SetNavigationMode (this.cameraSettings.navigationMode);
@@ -1359,6 +1504,61 @@ export class Website
         });
     }
 
+    InitKeyboard ()
+    {
+        document.addEventListener ('keydown', (ev) => {
+            let target = ev.target;
+            if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+                return;
+            }
+            if (this.uiState !== WebsiteUIState.Model || document.querySelector ('.ov_modal') !== null) {
+                return;
+            }
+            if (this.HandleKey (ev)) {
+                ev.preventDefault ();
+            }
+        });
+    }
+
+    HandleKey (ev)
+    {
+        let key = ev.key;
+        let hasCommandKey = ev.ctrlKey || ev.metaKey;
+        if (hasCommandKey || ev.altKey) {
+            return false;
+        }
+        if (key === 'Escape') {
+            if (this.navigator.HasSelection ()) {
+                this.navigator.ClearSelection ();
+            } else {
+                this.panelHost.Close ();
+            }
+            return true;
+        }
+        if (key === 'f' || key === 'F') {
+            this.FitModelToWindow (false);
+            return true;
+        }
+        if (key === 'h' && !ev.shiftKey) {
+            let meshIds = this.navigator.GetSelectedMeshIds ();
+            if (meshIds.length > 0) {
+                this.navigator.SetMeshesVisible (meshIds, false);
+            }
+            return true;
+        }
+        if (key === 'H' && ev.shiftKey) {
+            this.navigator.ShowAllMeshes (true);
+            return true;
+        }
+        let views = [StandardView.Front, StandardView.Back, StandardView.Left, StandardView.Right, StandardView.Top, StandardView.Bottom, StandardView.Isometric];
+        let viewIndex = parseInt (key, 10);
+        if (viewIndex >= 1 && viewIndex <= views.length) {
+            this.SetStandardView (views[viewIndex - 1]);
+            return true;
+        }
+        return false;
+    }
+
     InitDragAndDrop ()
     {
         window.addEventListener ('dragstart', (ev) => {
@@ -1490,15 +1690,14 @@ export class Website
             onMeshSelectionChanged : () => {
                 this.UpdateMeshesSelection ();
             },
-            onSelectionCleared : () => {
-                this.sidebar.AddObject3DProperties (this.model, this.model);
+            onSelectionChanged : () => {
+                this.OnSelectionChanged ();
             },
-            onMeshSelected : (meshInstanceId) => {
-                let meshInstance = this.model.GetMeshInstance (meshInstanceId);
-                this.sidebar.AddObject3DProperties (this.model, meshInstance);
-            },
-            onMaterialSelected : (materialIndex) => {
-                this.sidebar.AddMaterialProperties (this.model.GetMaterial (materialIndex));
+            onTreeContextMenu : (ev) => {
+                this.ShowSelectionContextMenu ({
+                    x : ev.clientX,
+                    y : ev.clientY
+                });
             }
         });
     }

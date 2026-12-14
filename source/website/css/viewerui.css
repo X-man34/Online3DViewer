@@ -285,6 +285,54 @@ div.ov_properties_files
 	margin-top: 16px;
 }
 
+/* Selection */
+
+div.ov_selection_chip
+{
+	position: absolute;
+	left: calc(50% + 24px);
+	transform: translateX(-50%);
+	bottom: 14px;
+	max-width: 40%;
+	padding: 6px 12px;
+	border-radius: 16px;
+	color: var(--ov_foreground_color);
+	background: var(--ov_background_color);
+	border: 1px solid var(--ov_selected_icon_color);
+	box-shadow: var(--ov_shadow);
+	font-size: 14px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	z-index: 5;
+	pointer-events: none;
+}
+
+div.ov_hover_label
+{
+	position: absolute;
+	padding: 4px 10px;
+	border-radius: 5px;
+	color: var(--ov_dialog_foreground_color);
+	background: var(--ov_dialog_background_color);
+	box-shadow: var(--ov_shadow);
+	font-size: 14px;
+	white-space: nowrap;
+	z-index: 15;
+	pointer-events: none;
+}
+
+div.ov_floating_panel div.ov_tree_view div.ov_tree_item.selected
+{
+	background: var(--ov_outline_button_hover_color);
+	font-weight: normal;
+}
+
+div.ov_floating_panel div.ov_tree_view div.ov_tree_item.selected div.ov_tree_item_name
+{
+	color: var(--ov_outline_button_text_color);
+}
+
 /* Menus */
 
 div.ov_popup.ov_menu
