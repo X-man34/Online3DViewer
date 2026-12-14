@@ -15,8 +15,16 @@ export class ToolbarButton
             this.buttonDiv.addEventListener ('click', onClick);
         }
 
-        this.buttonDiv.setAttribute ('alt', this.imageTitle);
-        InstallTooltip (this.buttonDiv, this.imageTitle);
+        this.buttonDiv.setAttribute ('aria-label', this.imageTitle);
+        InstallTooltip (this.buttonDiv, () => {
+            return this.imageTitle;
+        });
+    }
+
+    SetTitle (imageTitle)
+    {
+        this.imageTitle = imageTitle;
+        this.buttonDiv.setAttribute ('aria-label', this.imageTitle);
     }
 
     AddDomElements (parentDiv)

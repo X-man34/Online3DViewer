@@ -1,67 +1,15 @@
 import { MeshInstanceId } from '../engine/model/meshinstance.js';
-import { AddDiv, CreateDiv, ShowDomElement, ClearDomElement, InsertDomElementBefore, SetDomElementHeight, GetDomElementOuterHeight, IsDomElementVisible } from '../engine/viewer/domutils.js';
-import { CalculatePopupPositionToElementBottomRight, ShowListPopup } from './dialogs.js';
+import { AddDiv, AddDomElement, CreateDiv, ShowDomElement, ClearDomElement, InsertDomElementBefore, SetDomElementHeight, GetDomElementOuterHeight } from '../engine/viewer/domutils.js';
 import { MeshItem, NavigatorItemRecurse, NodeItem } from './navigatoritems.js';
-import { NavigatorPanel, NavigatorPopupButton } from './navigatorpanel.js';
-import { AddSvgIconElement, GetMaterialName, GetMeshName, GetNodeName, SetSvgIconImageElement } from './utils.js';
+import { NavigatorPanel } from './navigatorpanel.js';
+import { AddSvgIconElement, GetMeshName, GetNodeName, SetSvgIconImageElement } from './utils.js';
 import { Loc, FLoc } from '../engine/core/localization.js';
 
 const MeshesPanelMode =
 {
     Simple : 0,
-    FlatList : 1,
-    TreeView : 2
+    TreeView : 1
 };
-
-class NavigatorMaterialsPopupButton extends NavigatorPopupButton
-{
-    constructor (parentDiv)
-    {
-        super (parentDiv);
-        this.materialInfoArray = null;
-    }
-
-    Update (materialInfoArray)
-    {
-        this.materialInfoArray = materialInfoArray;
-        if (this.materialInfoArray === null) {
-            return;
-        }
-
-        let materialsText = FLoc ('Materials ({0})', this.materialInfoArray.length);
-        this.buttonText.innerHTML = materialsText;
-    }
-
-    OnButtonClick ()
-    {
-        if (this.materialInfoArray === null) {
-            return;
-        }
-
-        let materialItems = [];
-        for (let i = 0; i < this.materialInfoArray.length; i++) {
-            let usedMaterial = this.materialInfoArray[i];
-            materialItems.push ({
-                name : GetMaterialName (usedMaterial.name),
-                color : usedMaterial.color
-            });
-        }
-
-        if (materialItems.length === 0) {
-            return;
-        }
-
-        this.popup = ShowListPopup (materialItems, {
-            calculatePosition : (contentDiv) => {
-                return CalculatePopupPositionToElementBottomRight (this.button, contentDiv);
-            },
-            onClick : (index) => {
-                let usedMaterial = this.materialInfoArray[index];
-                this.callbacks.onMaterialSelected (usedMaterial.index);
-            }
-        });
-    }
-}
 
 export class NavigatorMeshesPanel extends NavigatorPanel
 {
@@ -74,20 +22,39 @@ export class NavigatorMeshesPanel extends NavigatorPanel
         this.meshInstanceIdToItem = new Map ();
         this.rootItem = null;
         this.mode = MeshesPanelMode.Simple;
-        this.buttons = null;
+        this.filterText = '';
 
         this.treeView.AddClass ('tight');
-        this.titleButtonsDiv = AddDiv (this.titleDiv, 'ov_navigator_tree_title_buttons');
+
+        ClearDomElement (this.titleDiv);
+        this.titleDiv.removeAttribute ('title');
+        this.titleDiv.classList.add ('ov_parts_search');
+        AddSvgIconElement (this.titleDiv, 'search', 'ov_parts_search_icon');
+        this.searchInput = AddDomElement (this.titleDiv, 'input', 'ov_parts_search_input');
+        this.searchInput.setAttribute ('type', 'text');
+        this.searchInput.setAttribute ('placeholder', Loc ('Search parts'));
+        this.searchInput.addEventListener ('input', () => {
+            this.ApplyFilter (this.searchInput.value);
+        });
+        this.searchClear = AddSvgIconElement (this.titleDiv, 'close', 'ov_parts_search_clear');
+        this.searchClear.addEventListener ('click', () => {
+            this.searchInput.value = '';
+            this.ApplyFilter ('');
+        });
+        ShowDomElement (this.searchClear, false);
+
         this.buttonsDiv = CreateDiv ('ov_navigator_buttons');
         InsertDomElementBefore (this.buttonsDiv, this.treeDiv);
+        this.showAllIcon = null;
 
-        this.popupDiv = AddDiv (this.panelDiv, 'ov_navigator_info_panel');
-        this.materialsButton = new NavigatorMaterialsPopupButton (this.popupDiv);
+        this.missingFilesDiv = CreateDiv ('ov_parts_missing_files');
+        InsertDomElementBefore (this.missingFilesDiv, this.buttonsDiv);
+        ShowDomElement (this.missingFilesDiv, false);
     }
 
     GetName ()
     {
-        return Loc ('Meshes');
+        return Loc ('Parts');
     }
 
     GetIcon ()
@@ -98,46 +65,28 @@ export class NavigatorMeshesPanel extends NavigatorPanel
     Resize ()
     {
         let titleHeight = GetDomElementOuterHeight (this.titleDiv);
-        let buttonsHeight = 0;
-        if (IsDomElementVisible (this.buttonsDiv)) {
-            buttonsHeight = GetDomElementOuterHeight (this.buttonsDiv);
-        }
-        let popupHeight = GetDomElementOuterHeight (this.popupDiv);
+        let buttonsHeight = GetDomElementOuterHeight (this.buttonsDiv);
+        let missingFilesHeight = GetDomElementOuterHeight (this.missingFilesDiv);
         let height = this.parentDiv.offsetHeight;
-        SetDomElementHeight (this.treeDiv, height - titleHeight - buttonsHeight - popupHeight);
+        SetDomElementHeight (this.treeDiv, height - titleHeight - buttonsHeight - missingFilesHeight);
     }
 
     Clear ()
     {
         this.ClearMeshTree ();
-        ClearDomElement (this.titleButtonsDiv);
         ClearDomElement (this.buttonsDiv);
-        this.buttons = null;
+        this.searchInput.value = '';
+        this.filterText = '';
+        ShowDomElement (this.searchClear, false);
     }
 
     ClearMeshTree ()
     {
         super.Clear ();
-        this.materialsButton.Clear ();
+        ShowDomElement (this.missingFilesDiv, false);
         this.nodeIdToItem = new Map ();
         this.meshInstanceIdToItem = new Map ();
         this.rootItem = null;
-    }
-
-    Init (callbacks)
-    {
-        super.Init (callbacks);
-        this.materialsButton.Init ({
-            onMeshHover : (meshInstanceId) => {
-                this.callbacks.onMeshTemporarySelected (meshInstanceId);
-            },
-            onMeshSelected : (meshInstanceId) => {
-                this.callbacks.onMeshSelected (meshInstanceId);
-            },
-            onMaterialSelected : (materialIndex) => {
-                this.callbacks.onMaterialSelected (materialIndex);
-            }
-        });
     }
 
     Fill (importResult)
@@ -152,188 +101,102 @@ export class NavigatorMeshesPanel extends NavigatorPanel
                 break;
             }
         }
+        this.mode = isHierarchical ? MeshesPanelMode.TreeView : MeshesPanelMode.Simple;
 
-        if (this.mode === MeshesPanelMode.Simple && isHierarchical) {
-            this.mode = MeshesPanelMode.TreeView;
-        } else if (this.mode !== MeshesPanelMode.Simple && !isHierarchical) {
-            this.mode = MeshesPanelMode.Simple;
-        }
-
-        this.FillButtons (importResult);
-        if (this.mode === MeshesPanelMode.Simple) {
-            ShowDomElement (this.buttonsDiv, false);
-            this.titleDiv.classList.add ('withbuttons');
-            this.titleDiv.classList.remove ('nomargin');
-        } else {
-            ShowDomElement (this.buttonsDiv, true);
-            this.titleDiv.classList.remove ('withbuttons');
-            this.titleDiv.classList.add ('nomargin');
-        }
-
+        this.FillButtons ();
         this.FillMeshTree (importResult.model);
+
+        let missingFiles = importResult.missingFiles;
+        if (missingFiles.length > 0) {
+            let text = (missingFiles.length === 1 ? Loc ('1 file is missing') : FLoc ('{0} files are missing', missingFiles.length));
+            this.missingFilesDiv.textContent = text + ': ' + missingFiles.join (', ') + '. ' + Loc ('Open the files together with the model to see it with its textures and materials.');
+            ShowDomElement (this.missingFilesDiv, true);
+        }
         this.Resize ();
     }
 
-    FillButtons (importResult)
+    FillButtons ()
     {
-        function CreateButton (parentDiv, button, className, onClick)
-        {
-            button.div = AddDiv (parentDiv, 'ov_navigator_button');
-            button.div.setAttribute ('alt', button.name);
-            button.div.setAttribute ('title', button.name);
+        let AddButton = (name, icon, className, onClick) => {
+            let buttonDiv = AddDiv (this.buttonsDiv, 'ov_navigator_button');
+            buttonDiv.setAttribute ('title', name);
             if (className) {
-                button.div.classList.add (className);
+                buttonDiv.classList.add (className);
             }
-            button.iconDiv = AddSvgIconElement (button.div, button.icon);
-            button.div.addEventListener ('click', () => {
-                onClick ();
-            });
-        }
-
-        function UpdateButtonsStatus (buttons, mode)
-        {
-            let showTree = (mode === MeshesPanelMode.TreeView);
-            if (showTree) {
-                buttons.flatList.iconDiv.classList.remove ('selected');
-                buttons.treeView.iconDiv.classList.add ('selected');
-            } else {
-                buttons.flatList.iconDiv.classList.add ('selected');
-                buttons.treeView.iconDiv.classList.remove ('selected');
-            }
-            ShowDomElement (buttons.separator, showTree);
-            ShowDomElement (buttons.expandAll.div, showTree);
-            ShowDomElement (buttons.collapseAll.div, showTree);
-        }
-
-        function UpdateView (panel, importResult)
-        {
-            let hiddenMeshInstanceIds = [];
-            panel.EnumerateMeshItems ((meshItem) => {
-                if (!meshItem.IsVisible ()) {
-                    hiddenMeshInstanceIds.push (meshItem.GetMeshInstanceId ());
-                }
-                return true;
-            });
-
-            panel.ClearMeshTree ();
-            panel.FillMeshTree (importResult.model);
-
-            for (let meshInstanceId of hiddenMeshInstanceIds) {
-                let meshItem = panel.GetMeshItem (meshInstanceId);
-                meshItem.SetVisible (false, NavigatorItemRecurse.Parents);
-            }
-
-            UpdateButtonsStatus (panel.buttons, panel.mode);
-            panel.callbacks.onViewTypeChanged ();
-        }
-
-        this.buttons = {
-            flatList : {
-                name : Loc ('Flat list'),
-                icon : 'flat_list',
-                div : null,
-                iconDiv : null
-            },
-            treeView : {
-                name : Loc ('Tree view'),
-                icon : 'tree_view',
-                div : null,
-                iconDiv : null
-            },
-            separator : null,
-            expandAll : {
-                name : Loc ('Expand all'),
-                icon : 'expand',
-                div : null,
-                iconDiv : null
-            },
-            collapseAll : {
-                name : Loc ('Collapse all'),
-                icon : 'collapse',
-                div : null,
-                iconDiv : null
-            },
-            showHideMeshes : {
-                name : Loc ('Show/hide meshes'),
-                icon : 'visible',
-                div : null,
-                iconDiv : null
-            },
-            fitToWindow : {
-                name : Loc ('Fit meshes to window'),
-                icon : 'fit',
-                div : null,
-                iconDiv : null
-            }
+            let iconDiv = AddSvgIconElement (buttonDiv, icon);
+            buttonDiv.addEventListener ('click', onClick);
+            return iconDiv;
         };
 
-        if (this.mode === MeshesPanelMode.Simple) {
-            CreateButton (this.titleButtonsDiv, this.buttons.showHideMeshes, 'right', () => {
-                let nodeId = this.rootItem.GetNodeId ();
-                this.callbacks.onNodeShowHide (nodeId);
-            });
-
-            CreateButton (this.titleButtonsDiv, this.buttons.fitToWindow, 'right', () => {
-                let nodeId = this.rootItem.GetNodeId ();
-                this.callbacks.onNodeFitToWindow (nodeId);
-            });
-        } else {
-            CreateButton (this.buttonsDiv, this.buttons.flatList, null, () => {
-                if (this.mode === MeshesPanelMode.FlatList) {
-                    return;
-                }
-                this.mode = MeshesPanelMode.FlatList;
-                UpdateView (this, importResult);
-            });
-
-            CreateButton (this.buttonsDiv, this.buttons.treeView, null, () => {
-                if (this.mode === MeshesPanelMode.TreeView) {
-                    return;
-                }
-                this.mode = MeshesPanelMode.TreeView;
-                UpdateView (this, importResult);
-            });
-
-            this.buttons.separator = AddDiv (this.buttonsDiv, 'ov_navigator_buttons_separator');
-
-            CreateButton (this.buttonsDiv, this.buttons.expandAll, null, () => {
+        ClearDomElement (this.buttonsDiv);
+        if (this.mode === MeshesPanelMode.TreeView) {
+            AddButton (Loc ('Expand all'), 'expand', null, () => {
                 this.rootItem.ExpandAll (true);
             });
-
-            CreateButton (this.buttonsDiv, this.buttons.collapseAll, null, () => {
+            AddButton (Loc ('Collapse all'), 'collapse', null, () => {
                 this.rootItem.ExpandAll (false);
             });
+        }
+        AddButton (Loc ('Zoom to fit'), 'fit', 'right', () => {
+            this.callbacks.onNodeFitToWindow (this.rootItem.GetNodeId ());
+        });
+        this.showAllIcon = AddButton (Loc ('Show or hide all'), 'visible', 'right', () => {
+            this.callbacks.onNodeShowHide (this.rootItem.GetNodeId ());
+        });
+    }
 
-            CreateButton (this.buttonsDiv, this.buttons.showHideMeshes, 'right', () => {
-                let nodeId = this.rootItem.GetNodeId ();
-                this.callbacks.onNodeShowHide (nodeId);
-            });
+    // Shows only the parts whose name contains the text, with the groups that hold them.
+    ApplyFilter (text)
+    {
+        function FilterItem (item, filter)
+        {
+            let selfMatches = (filter.length === 0 || (item.name !== null && item.name.toLowerCase ().indexOf (filter) !== -1));
+            if (item instanceof NodeItem) {
+                let anyChildMatches = false;
+                for (let child of item.GetChildren ()) {
+                    if (FilterItem (child, selfMatches ? '' : filter)) {
+                        anyChildMatches = true;
+                    }
+                }
+                let visible = selfMatches || anyChildMatches;
+                item.SetFilteredOut (!visible);
+                if (filter.length > 0 && anyChildMatches) {
+                    item.ShowChildren (true);
+                }
+                return visible;
+            }
+            item.SetFilteredOut (!selfMatches);
+            return selfMatches;
+        }
 
-            CreateButton (this.buttonsDiv, this.buttons.fitToWindow, 'right', () => {
-                let nodeId = this.rootItem.GetNodeId ();
-                this.callbacks.onNodeFitToWindow (nodeId);
-            });
-
-            UpdateButtonsStatus (this.buttons, this.mode);
+        this.filterText = text.trim ().toLowerCase ();
+        ShowDomElement (this.searchClear, text.length > 0);
+        if (this.rootItem === null) {
+            return;
+        }
+        for (let child of this.rootItem.GetChildren ()) {
+            FilterItem (child, this.filterText);
         }
     }
 
     FillMeshTree (model)
     {
-        function AddMeshToNodeTree (panel, node, mesh, meshIndex, parentItem, mode)
+        function AddMeshToNodeTree (panel, node, mesh, meshIndex, parentItem)
         {
             let meshName = GetMeshName (node.GetName (), mesh.GetName ());
             let meshInstanceId = new MeshInstanceId (node.GetId (), meshIndex);
-            let meshItemIcon = (mode === MeshesPanelMode.TreeView ? 'tree_mesh' : null);
-            let meshItem = new MeshItem (meshName, meshItemIcon, meshInstanceId, {
+            let meshItem = new MeshItem (meshName, 'tree_mesh', meshInstanceId, {
                 onShowHide : (selectedMeshId) => {
                     panel.callbacks.onMeshShowHide (selectedMeshId);
                 },
                 onFitToWindow : (selectedMeshId) => {
                     panel.callbacks.onMeshFitToWindow (selectedMeshId);
                 },
-                onSelected : (selectedMeshId) => {
-                    panel.callbacks.onMeshSelected (selectedMeshId);
+                onSelected : (selectedMeshId, ev) => {
+                    panel.callbacks.onMeshSelected (selectedMeshId, ev);
+                },
+                onContextMenu : (selectedMeshId, ev) => {
+                    panel.callbacks.onMeshContextMenu (selectedMeshId, ev);
                 }
             });
             panel.meshInstanceIdToItem.set (meshInstanceId.GetKey (), meshItem);
@@ -350,6 +213,12 @@ export class NavigatorMeshesPanel extends NavigatorPanel
                 },
                 onFitToWindow : (selectedNodeId) => {
                     panel.callbacks.onNodeFitToWindow (selectedNodeId);
+                },
+                onSelected : (selectedNodeId, ev) => {
+                    panel.callbacks.onNodeSelected (selectedNodeId, ev);
+                },
+                onContextMenu : (selectedNodeId, ev) => {
+                    panel.callbacks.onNodeContextMenu (selectedNodeId, ev);
                 }
             });
             panel.nodeIdToItem.set (nodeId, nodeItem);
@@ -361,10 +230,8 @@ export class NavigatorMeshesPanel extends NavigatorPanel
             const nodeId = node.GetId ();
             let rootItem = new NodeItem (null, nodeId, {
                 onVisibilityChanged : (isVisible) => {
-                    if (isVisible) {
-                        SetSvgIconImageElement (panel.buttons.showHideMeshes.iconDiv, 'visible');
-                    } else {
-                        SetSvgIconImageElement (panel.buttons.showHideMeshes.iconDiv, 'hidden');
+                    if (panel.showAllIcon !== null) {
+                        SetSvgIconImageElement (panel.showAllIcon, isVisible ? 'visible' : 'hidden');
                     }
                 }
             });
@@ -396,7 +263,7 @@ export class NavigatorMeshesPanel extends NavigatorPanel
             }
             for (let meshIndex of node.GetMeshIndices ()) {
                 let mesh = model.GetMesh (meshIndex);
-                AddMeshToNodeTree (panel, node, mesh, meshIndex, parentItem, mode);
+                AddMeshToNodeTree (panel, node, mesh, meshIndex, parentItem);
             }
         }
 
@@ -405,9 +272,36 @@ export class NavigatorMeshesPanel extends NavigatorPanel
         AddModelNodeToTree (this, model, rootNode, this.rootItem, this.mode);
     }
 
-    UpdateMaterialList (materialInfoArray)
+    // A group row is shown as selected when every part in it is selected.
+    UpdateNodeSelection ()
     {
-        this.materialsButton.Update (materialInfoArray);
+        function UpdateNode (nodeItem)
+        {
+            let hasMesh = false;
+            let allSelected = true;
+            for (let child of nodeItem.GetChildren ()) {
+                if (child instanceof NodeItem) {
+                    let childState = UpdateNode (child);
+                    hasMesh = hasMesh || childState.hasMesh;
+                    allSelected = allSelected && (!childState.hasMesh || childState.allSelected);
+                } else if (child instanceof MeshItem) {
+                    hasMesh = true;
+                    allSelected = allSelected && child.IsSelected ();
+                }
+            }
+            let selected = hasMesh && allSelected;
+            if (selected !== nodeItem.IsSelected ()) {
+                nodeItem.SetSelected (selected, false);
+            }
+            return {
+                hasMesh : hasMesh,
+                allSelected : allSelected
+            };
+        }
+
+        if (this.rootItem !== null) {
+            UpdateNode (this.rootItem);
+        }
     }
 
     GetNodeItem (nodeId)

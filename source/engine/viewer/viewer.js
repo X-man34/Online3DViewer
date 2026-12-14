@@ -1,4 +1,4 @@
-import { Coord3D, CoordDistance3D, SubCoord3D } from '../geometry/coord3d.js';
+import { AddCoord3D, Coord3D, CoordDistance3D, SubCoord3D } from '../geometry/coord3d.js';
 import { DegRad, Direction, IsEqual } from '../geometry/geometry.js';
 import { ColorComponentToFloat } from '../model/color.js';
 import { CreateHighlightMaterials, ShadingType } from '../threejs/threeutils.js';
@@ -7,6 +7,7 @@ import { GetDomElementInnerDimensions } from './domutils.js';
 import { Navigation } from './navigation.js';
 import { ShadingModel } from './shadingmodel.js';
 import { ViewerModel, ViewerMainModel } from './viewermodel.js';
+import { OutlineDepthLayer, OutlineMaskLayer, OutlineRenderer } from './outlinerenderer.js';
 
 import * as THREE from 'three';
 
@@ -36,6 +37,92 @@ export function GetDefaultCamera (direction)
         );
     }
     return null;
+}
+
+/**
+ * Standard view directions, named like the views of CAD programs.
+ * @enum
+ */
+export const StandardView =
+{
+    /** Looking at the front of the model. */
+    Front : 1,
+    /** Looking at the back of the model. */
+    Back : 2,
+    /** Looking at the left side of the model. */
+    Left : 3,
+    /** Looking at the right side of the model. */
+    Right : 4,
+    /** Looking down at the model. */
+    Top : 5,
+    /** Looking up at the model. */
+    Bottom : 6,
+    /** Looking at the front, right and top of the model. */
+    Isometric : 7
+};
+
+/**
+ * How the faces of the model are drawn. Edges are set separately with {@link EdgeSettings}.
+ * @enum
+ */
+export const DisplayMode =
+{
+    /** Faces are shaded. */
+    Shaded : 1,
+    /** Faces are shaded, and edges are meant to be shown. */
+    ShadedWithEdges : 2,
+    /** Faces hide what is behind them, but only the edges are drawn. */
+    HiddenLinesRemoved : 3,
+    /** Only the edges are drawn, and every edge shows, even the ones behind faces. */
+    Wireframe : 4
+};
+
+/**
+ * Returns true if the display mode draws edges.
+ * @param {DisplayMode} displayMode The display mode.
+ * @returns {boolean}
+ */
+export function DisplayModeHasEdges (displayMode)
+{
+    return displayMode !== DisplayMode.Shaded;
+}
+
+/**
+ * Returns the direction from the center to the eye and the up vector of a standard view.
+ * @param {StandardView} view The standard view.
+ * @param {Direction} upDirection The up direction of the model.
+ * @returns {{eyeDirection: Coord3D, up: Coord3D}}
+ */
+export function GetStandardViewDirections (view, upDirection)
+{
+    let isZUp = (upDirection === Direction.Z);
+    let up = isZUp ? new Coord3D (0.0, 0.0, 1.0) : new Coord3D (0.0, 1.0, 0.0);
+    let front = isZUp ? new Coord3D (0.0, -1.0, 0.0) : new Coord3D (0.0, 0.0, 1.0);
+    let right = new Coord3D (1.0, 0.0, 0.0);
+
+    let eyeDirection = null;
+    let viewUp = up.Clone ();
+    if (view === StandardView.Front) {
+        eyeDirection = front.Clone ();
+    } else if (view === StandardView.Back) {
+        eyeDirection = front.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Left) {
+        eyeDirection = right.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Right) {
+        eyeDirection = right.Clone ();
+    } else if (view === StandardView.Top) {
+        eyeDirection = up.Clone ();
+        viewUp = front.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Bottom) {
+        eyeDirection = up.Clone ().MultiplyScalar (-1.0);
+        viewUp = front.Clone ();
+    } else {
+        eyeDirection = AddCoord3D (AddCoord3D (front, right), up).Normalize ();
+    }
+    return {
+        eyeDirection : eyeDirection,
+        up : viewUp
+    };
 }
 
 export function TraverseThreeObject (object, processor)
@@ -174,6 +261,9 @@ export class Viewer
         this.navigation = null;
         this.upVector = null;
         this.axisTriad = null;
+        this.outlineRenderer = null;
+        this.hasOutline = false;
+        this.displayMode = DisplayMode.Shaded;
         this.settings = {
             animationSteps : 40
         };
@@ -207,6 +297,7 @@ export class Viewer
         this.InitNavigation ();
         this.InitShading ();
         this.InitAxisTriad ();
+        this.outlineRenderer = new OutlineRenderer ();
 
         this.Render ();
     }
@@ -343,6 +434,38 @@ export class Viewer
         this.navigation.MoveCamera (newCamera, animation ? this.settings.animationSteps : 0);
     }
 
+    /**
+     * Moves the camera to a standard view and fits the given sphere to the window.
+     * @param {StandardView} view The standard view.
+     * @param {THREE.Sphere} boundingSphere The sphere to fit.
+     * @param {boolean} animation Animate the camera movement.
+     */
+    SetStandardView (view, boundingSphere, animation)
+    {
+        if (boundingSphere === null) {
+            return;
+        }
+        let directions = GetStandardViewDirections (view, this.upVector.direction);
+        let center = new Coord3D (boundingSphere.center.x, boundingSphere.center.y, boundingSphere.center.z);
+        let oldCamera = this.navigation.GetCamera ();
+        let fieldOfView = oldCamera.fov / 2.0;
+        if (this.canvas.width < this.canvas.height) {
+            fieldOfView = fieldOfView * this.canvas.width / this.canvas.height;
+        }
+        let distance = boundingSphere.radius / Math.sin (fieldOfView * DegRad);
+        if (IsEqual (distance, 0.0)) {
+            distance = 1.0;
+        }
+        let newCamera = new Camera (
+            center.Clone ().Offset (directions.eyeDirection, distance),
+            center,
+            directions.up,
+            oldCamera.fov
+        );
+        this.navigation.MoveCamera (newCamera, animation ? this.settings.animationSteps : 0);
+        this.Render ();
+    }
+
     AdjustClippingPlanes ()
     {
         let boundingSphere = this.GetBoundingSphere ((meshUserData) => {
@@ -399,6 +522,15 @@ export class Viewer
         this.Render ();
     }
 
+    /**
+     * Returns the up direction of the camera.
+     * @returns {Direction}
+     */
+    GetUpDirection ()
+    {
+        return this.upVector.direction;
+    }
+
     FlipUpVector ()
     {
         let oldCamera = this.navigation.GetCamera ();
@@ -435,6 +567,12 @@ export class Viewer
         this.Render ();
     }
 
+    SetComponentTranslations (items)
+    {
+        this.mainModel.SetComponentTranslations (items);
+        this.Render ();
+    }
+
     ResetComponentTranslations ()
     {
         this.mainModel.ResetComponentTranslations ();
@@ -444,6 +582,43 @@ export class Viewer
     HasComponentTranslations ()
     {
         return this.mainModel.HasComponentTranslations ();
+    }
+
+    // The centre of each part where it was loaded, ignoring any moves. Returns a list of
+    // { meshInstanceId, center } items.
+    GetComponentCenters ()
+    {
+        let boxes = new Map ();
+        this.mainModel.UpdateWorldMatrix ();
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            if (mesh.userData.originalMeshInstance === undefined) {
+                return;
+            }
+            let meshInstanceId = mesh.userData.originalMeshInstance.id;
+            let key = meshInstanceId.GetKey ();
+            let box = new THREE.Box3 ().setFromObject (mesh);
+            if (box.isEmpty ()) {
+                return;
+            }
+            if (boxes.has (key)) {
+                boxes.get (key).box.union (box);
+            } else {
+                boxes.set (key, {
+                    meshInstanceId : meshInstanceId,
+                    box : box
+                });
+            }
+        });
+        let result = [];
+        for (let item of boxes.values ()) {
+            let center = item.box.getCenter (new THREE.Vector3 ());
+            center.sub (this.GetComponentTranslation (item.meshInstanceId));
+            result.push ({
+                meshInstanceId : item.meshInstanceId,
+                center : center
+            });
+        }
+        return result;
     }
 
     Render ()
@@ -476,14 +651,19 @@ export class Viewer
 
         this.shadingModel.UpdateByCamera (navigationCamera);
         this.renderer.render (this.scene, this.camera);
+        if (this.hasOutline) {
+            this.outlineRenderer.Render (this.renderer, this.scene, this.camera, this.mainModel.GetClippingPlanes ());
+        }
         this.RenderAxisTriad ();
     }
 
     SetMainObject (object)
     {
+        this.hasOutline = false;
         const shadingType = GetShadingTypeOfObject (object);
         this.mainModel.SetMainObject (object);
         this.shadingModel.SetShadingType (shadingType);
+        this.ApplyDisplayModeToMeshes ();
 
         this.Render ();
     }
@@ -496,6 +676,7 @@ export class Viewer
 
     Clear ()
     {
+        this.hasOutline = false;
         this.mainModel.Clear ();
         this.extraModel.Clear ();
         this.Render ();
@@ -525,6 +706,52 @@ export class Viewer
         this.Render ();
     }
 
+    GetDisplayMode ()
+    {
+        return this.displayMode;
+    }
+
+    /**
+     * Sets how faces are drawn. Edges are not changed: show them with SetEdgeSettings for the
+     * modes where {@link DisplayModeHasEdges} is true.
+     * @param {DisplayMode} displayMode The display mode.
+     */
+    SetDisplayMode (displayMode)
+    {
+        this.displayMode = displayMode;
+        this.ApplyDisplayModeToMeshes ();
+        this.Render ();
+    }
+
+    ApplyDisplayModeToMeshes ()
+    {
+        // Hidden lines removed: faces fill the depth buffer but are not drawn, so they hide the
+        // edges behind them. Wireframe: faces are not drawn at all.
+        let edgesOnly = (this.displayMode === DisplayMode.HiddenLinesRemoved || this.displayMode === DisplayMode.Wireframe);
+        let hideNothing = (this.displayMode === DisplayMode.Wireframe);
+        let ApplyToMaterials = (materials) => {
+            if (materials === null || materials === undefined) {
+                return;
+            }
+            let materialArray = Array.isArray (materials) ? materials : [materials];
+            for (let material of materialArray) {
+                if (material.userData.ovDepthWrite === undefined) {
+                    material.userData.ovDepthWrite = material.depthWrite;
+                }
+                material.colorWrite = !edgesOnly;
+                material.depthWrite = hideNothing ? false : material.userData.ovDepthWrite;
+            }
+        };
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            if (!mesh.isMesh) {
+                return;
+            }
+            ApplyToMaterials (mesh.material);
+            ApplyToMaterials (mesh.userData.threeMaterials);
+            ApplyToMaterials (mesh.userData.opaqueMaterials);
+        });
+    }
+
     SetMeshesHighlight (highlightColor, isHighlighted)
     {
         let withPolygonOffset = this.mainModel.HasLinesOrEdges ();
@@ -543,7 +770,88 @@ export class Viewer
             }
         });
         this.mainModel.UpdateSectionClipping ();
+        if (this.displayMode !== DisplayMode.Shaded && this.displayMode !== DisplayMode.ShadedWithEdges) {
+            this.ApplyDisplayModeToMeshes ();
+        }
 
+        this.Render ();
+    }
+
+    /**
+     * Draws an outline around the visible part of some meshes, and keeps their own colors.
+     * @param {RGBColor} outlineColor The color of the outline.
+     * @param {function(object): boolean} isOutlined Gets the user data of a mesh, and returns
+     * if it needs an outline.
+     */
+    SetMeshesOutline (outlineColor, isOutlined)
+    {
+        this.hasOutline = false;
+        this.outlineRenderer.SetColor (outlineColor);
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            // A see-through part must not hide the outline of the parts behind it.
+            if (mesh.userData.opaqueMaterials) {
+                mesh.layers.disable (OutlineDepthLayer);
+            } else {
+                mesh.layers.enable (OutlineDepthLayer);
+            }
+            if (isOutlined (mesh.userData)) {
+                mesh.layers.enable (OutlineMaskLayer);
+                this.hasOutline = true;
+            } else {
+                mesh.layers.disable (OutlineMaskLayer);
+            }
+        });
+        this.Render ();
+    }
+
+    /**
+     * Makes some meshes see-through, and the others opaque again.
+     * @param {number} opacity The opacity of the see-through meshes, between 0.0 and 1.0.
+     * @param {function(object): boolean} isTransparent Gets the user data of a mesh, and returns
+     * if it should be see-through.
+     */
+    SetMeshesTransparency (opacity, isTransparent)
+    {
+        function CreateTransparentMaterial (material)
+        {
+            let transparentMaterial = material.clone ();
+            transparentMaterial.transparent = true;
+            transparentMaterial.opacity = material.opacity * opacity;
+            transparentMaterial.depthWrite = false;
+            transparentMaterial.userData.ovDepthWrite = false;
+            return transparentMaterial;
+        }
+
+        function DisposeMaterials (materials)
+        {
+            if (Array.isArray (materials)) {
+                for (let material of materials) {
+                    material.dispose ();
+                }
+            } else {
+                materials.dispose ();
+            }
+        }
+
+        this.mainModel.EnumerateMeshes ((mesh) => {
+            let transparent = isTransparent (mesh.userData);
+            let isCurrentlyTransparent = (mesh.userData.opaqueMaterials !== undefined && mesh.userData.opaqueMaterials !== null);
+            if (transparent && !isCurrentlyTransparent) {
+                mesh.userData.opaqueMaterials = mesh.material;
+                if (Array.isArray (mesh.material)) {
+                    mesh.material = mesh.material.map (CreateTransparentMaterial);
+                } else {
+                    mesh.material = CreateTransparentMaterial (mesh.material);
+                }
+                mesh.layers.disable (OutlineDepthLayer);
+            } else if (!transparent && isCurrentlyTransparent) {
+                DisposeMaterials (mesh.material);
+                mesh.material = mesh.userData.opaqueMaterials;
+                mesh.userData.opaqueMaterials = null;
+                mesh.layers.enable (OutlineDepthLayer);
+            }
+        });
+        this.mainModel.UpdateSectionClipping ();
         this.Render ();
     }
 
@@ -731,6 +1039,7 @@ export class Viewer
     Destroy ()
     {
         this.Clear ();
+        this.outlineRenderer.Dispose ();
         this.renderer.dispose ();
     }
 }

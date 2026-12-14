@@ -54,7 +54,7 @@ export function IsSmallHeight ()
     return window.matchMedia ('(max-height: 800px)').matches;
 }
 
-export function InstallTooltip (element, text)
+export function InstallTooltip (element, text, placement)
 {
     function CalculateOffset (element, tooltip)
     {
@@ -66,6 +66,12 @@ export function InstallTooltip (element, text)
         let tooltipWidth = tooltip.offsetWidth;
 
         let tooltipMargin = 10;
+        if (placement === 'right') {
+            return {
+                left : elementOffset.right + tooltipMargin,
+                top : elementOffset.top + elementHeight / 2 - tooltip.offsetHeight / 2
+            };
+        }
         let left = elementOffset.left + elementWidth / 2 - tooltipWidth / 2;
         if (left + tooltipWidth > windowWidth - tooltipMargin) {
             left = windowWidth - tooltipWidth - tooltipMargin;
@@ -86,14 +92,23 @@ export function InstallTooltip (element, text)
 
     let tooltip = null;
     element.addEventListener ('mouseover', () => {
-        tooltip = AddDiv (document.body, 'ov_tooltip', text);
+        if (tooltip !== null) {
+            tooltip.remove ();
+        }
+        let tooltipText = (typeof text === 'function') ? text () : text;
+        tooltip = AddDiv (document.body, 'ov_tooltip', tooltipText);
         let offset = CalculateOffset (element, tooltip);
         tooltip.style.left = offset.left + 'px';
         tooltip.style.top = offset.top + 'px';
     });
-    element.addEventListener ('mouseout', () => {
-        tooltip.remove ();
-    });
+    let removeTooltip = () => {
+        if (tooltip !== null) {
+            tooltip.remove ();
+            tooltip = null;
+        }
+    };
+    element.addEventListener ('mouseout', removeTooltip);
+    element.addEventListener ('click', removeTooltip);
 }
 
 export function CopyToClipboard (text)

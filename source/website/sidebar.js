@@ -1,48 +1,21 @@
-import { AddDiv, GetDomElementOuterWidth, SetDomElementOuterHeight, SetDomElementOuterWidth, ShowDomElement } from '../engine/viewer/domutils.js';
-import { PanelSet } from './panelset.js';
 import { SidebarDetailsPanel } from './sidebardetailspanel.js';
 import { SidebarSettingsPanel } from './sidebarsettingspanel.js';
 
+// The properties and the settings of the viewer, each shown in its own floating panel.
 export class Sidebar
 {
-    constructor (mainDiv, settings)
+    constructor (detailsDiv, settingsDiv, settings)
     {
-        this.mainDiv = mainDiv;
-        this.panelSet = new PanelSet (mainDiv);
-
-        this.detailsPanel = new SidebarDetailsPanel (this.panelSet.GetContentDiv ());
-        this.settingsPanel = new SidebarSettingsPanel (this.panelSet.GetContentDiv (), settings);
-        this.temporaryPanelDiv = null;
-        this.temporaryPanelState = null;
-
-        this.panelSet.AddPanel (this.detailsPanel);
-        this.panelSet.AddPanel (this.settingsPanel);
-        this.panelSet.ShowPanel (this.detailsPanel);
-    }
-
-    IsPanelsVisible ()
-    {
-        return this.panelSet.IsPanelsVisible ();
-    }
-
-    ShowPanels (show)
-    {
-        this.panelSet.ShowPanels (show);
+        this.callbacks = null;
+        this.detailsPanel = new SidebarDetailsPanel (detailsDiv);
+        this.settingsPanel = new SidebarSettingsPanel (settingsDiv, settings);
+        this.detailsPanel.Show (true);
+        this.settingsPanel.Show (true);
     }
 
     Init (callbacks)
     {
         this.callbacks = callbacks;
-
-        this.panelSet.Init ({
-            onResizeRequested : () => {
-                this.callbacks.onResizeRequested ();
-            },
-            onShowHidePanels : (show) => {
-                this.callbacks.onShowHidePanels (show);
-            }
-        });
-
         this.settingsPanel.Init ({
             getShadingType : () => {
                 return this.callbacks.getShadingType ();
@@ -78,71 +51,25 @@ export class Sidebar
         this.settingsPanel.UpdateControlsVisibility ();
     }
 
-    Resize (height)
+    ResizeDetails ()
     {
-        SetDomElementOuterHeight (this.mainDiv, height);
-        this.panelSet.Resize ();
-        if (this.temporaryPanelDiv !== null) {
-            SetDomElementOuterHeight (this.temporaryPanelDiv, height);
-        }
+        this.detailsPanel.Resize ();
     }
 
-    GetWidth ()
+    ResizeSettings ()
     {
-        return GetDomElementOuterWidth (this.mainDiv);
-    }
-
-    SetWidth (width)
-    {
-        SetDomElementOuterWidth (this.mainDiv, width);
+        this.settingsPanel.Resize ();
     }
 
     Clear ()
     {
-        this.panelSet.Clear ();
+        this.detailsPanel.Clear ();
+        this.settingsPanel.Clear ();
     }
 
-    ShowTemporaryPanel ()
+    AddObject3DProperties (model, object3D, materials)
     {
-        if (this.temporaryPanelDiv !== null) {
-            return this.temporaryPanelDiv;
-        }
-
-        this.temporaryPanelState = {
-            panelsVisible : this.panelSet.IsPanelsVisible (),
-            width : this.GetWidth ()
-        };
-
-        ShowDomElement (this.panelSet.menuDiv, false);
-        ShowDomElement (this.panelSet.contentDiv, false);
-        this.temporaryPanelDiv = AddDiv (this.mainDiv, 'ov_sidebar_temporary ov_thin_scrollbar');
-        SetDomElementOuterWidth (this.mainDiv, Math.max (this.temporaryPanelState.width, 400));
-
-        this.callbacks.onShowHidePanels (true);
-        this.callbacks.onResizeRequested ();
-        return this.temporaryPanelDiv;
-    }
-
-    CloseTemporaryPanel ()
-    {
-        if (this.temporaryPanelDiv === null) {
-            return;
-        }
-
-        this.temporaryPanelDiv.remove ();
-        this.temporaryPanelDiv = null;
-
-        ShowDomElement (this.panelSet.menuDiv, true);
-        ShowDomElement (this.panelSet.contentDiv, this.temporaryPanelState.panelsVisible);
-        SetDomElementOuterWidth (this.mainDiv, this.temporaryPanelState.width);
-        this.callbacks.onShowHidePanels (this.temporaryPanelState.panelsVisible);
-        this.temporaryPanelState = null;
-        this.callbacks.onResizeRequested ();
-    }
-
-    AddObject3DProperties (model, object3D)
-    {
-        this.detailsPanel.AddObject3DProperties (model, object3D);
+        this.detailsPanel.AddObject3DProperties (model, object3D, materials);
     }
 
     AddMaterialProperties (material)

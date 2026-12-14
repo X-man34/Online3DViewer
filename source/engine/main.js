@@ -65,6 +65,7 @@ import { TopologyVertex, TopologyEdge, TopologyTriangleEdge, TopologyTriangle, T
 import { Triangle } from './model/triangle.js';
 import { Unit } from './model/unit.js';
 import { ParameterListBuilder, ParameterListParser, CreateUrlBuilder, CreateUrlParser, CreateModelUrlParameters, ParameterConverter } from './parameters/parameterlist.js';
+import { GltfNativeLoader, ConvertGltfColors, IsGltfInputFiles } from './threejs/gltfloader.js';
 import { ModelToThreeConversionParams, ModelToThreeConversionOutput, ThreeConversionStateHandler, ThreeNodeTree, ThreeMaterialHandler, ThreeMeshMaterialHandler, ConvertModelToThreeObject, MaterialGeometryType } from './threejs/threeconverter.js';
 import { ThreeModelLoader } from './threejs/threemodelloader.js';
 import { ThreeColorConverter, ThreeLinearToSRGBColorConverter, ThreeSRGBToLinearColorConverter, HasHighpDriverIssue, GetShadingType, ConvertThreeColorToColor, ConvertColorToThreeColor, ConvertThreeGeometryToMesh, CreateHighlightMaterial, CreateHighlightMaterials, DisposeThreeObjects, GetLineSegmentsProjectedDistance, ShadingType } from './threejs/threeutils.js';
@@ -72,9 +73,10 @@ import { Camera, CameraIsEqual3D, NavigationMode, ProjectionMode } from './viewe
 import { GetIntegerFromStyle, GetDomElementExternalWidth, GetDomElementExternalHeight, GetDomElementInnerDimensions, GetDomElementClientCoordinates, CreateDomElement, AddDomElement, AddDiv, ClearDomElement, InsertDomElementBefore, InsertDomElementAfter, ShowDomElement, IsDomElementVisible, SetDomElementWidth, SetDomElementHeight, GetDomElementOuterWidth, GetDomElementOuterHeight, SetDomElementOuterWidth, SetDomElementOuterHeight, CreateDiv } from './viewer/domutils.js';
 import { EmbeddedViewer, Init3DViewerFromUrlList, Init3DViewerFromFileList, Init3DViewerElements } from './viewer/embeddedviewer.js';
 import { MouseInteraction, TouchInteraction, ClickDetector, Navigation, NavigationType } from './viewer/navigation.js';
-import { SectionPlaneAxis, SectionPlaneSettings, SectionSettings, CreateSectionPlanes, IsPointClippedBySectionPlanes } from './viewer/sectionmodel.js';
+import { OutlineRenderer, OutlineDepthLayer, OutlineMaskLayer } from './viewer/outlinerenderer.js';
+import { SectionPlaneSettings, SectionSettings, GetSectionPlaneNormal, GetSectionPlanePoint, GetSectionPlaneConstant, CreateSectionPlane, CreateSectionPlanes, IsPointClippedBySectionPlanes, SectionPlaneAxis } from './viewer/sectionmodel.js';
 import { EnvironmentSettings, ShadingModel } from './viewer/shadingmodel.js';
-import { CameraValidator, UpVector, Viewer, GetDefaultCamera, TraverseThreeObject, GetShadingTypeOfObject } from './viewer/viewer.js';
+import { CameraValidator, UpVector, Viewer, GetDefaultCamera, DisplayModeHasEdges, GetStandardViewDirections, TraverseThreeObject, GetShadingTypeOfObject, StandardView, DisplayMode } from './viewer/viewer.js';
 import { ViewerModel, EdgeSettings, ViewerMainModel, SetThreeMeshPolygonOffset, IntersectionMode } from './viewer/viewermodel.js';
 
 export {
@@ -292,6 +294,9 @@ export {
     CreateUrlParser,
     CreateModelUrlParameters,
     ParameterConverter,
+    GltfNativeLoader,
+    ConvertGltfColors,
+    IsGltfInputFiles,
     ModelToThreeConversionParams,
     ModelToThreeConversionOutput,
     ThreeConversionStateHandler,
@@ -347,19 +352,30 @@ export {
     ClickDetector,
     Navigation,
     NavigationType,
-    SectionPlaneAxis,
+    OutlineRenderer,
+    OutlineDepthLayer,
+    OutlineMaskLayer,
     SectionPlaneSettings,
     SectionSettings,
+    GetSectionPlaneNormal,
+    GetSectionPlanePoint,
+    GetSectionPlaneConstant,
+    CreateSectionPlane,
     CreateSectionPlanes,
     IsPointClippedBySectionPlanes,
+    SectionPlaneAxis,
     EnvironmentSettings,
     ShadingModel,
     CameraValidator,
     UpVector,
     Viewer,
     GetDefaultCamera,
+    DisplayModeHasEdges,
+    GetStandardViewDirections,
     TraverseThreeObject,
     GetShadingTypeOfObject,
+    StandardView,
+    DisplayMode,
     ViewerModel,
     EdgeSettings,
     ViewerMainModel,

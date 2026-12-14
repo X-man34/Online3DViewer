@@ -24,16 +24,11 @@ export class MeshItem extends TreeViewButtonItem
 {
     constructor (name, icon, meshInstanceId, callbacks)
     {
-        super (name, icon);
+        super (name, 'tree_mesh');
 
         this.meshInstanceId = meshInstanceId;
         this.visible = true;
-
-        this.fitToWindowButton = new TreeViewButton ('fit');
-        this.fitToWindowButton.OnClick (() => {
-            callbacks.onFitToWindow (this.meshInstanceId);
-        });
-        this.AppendButton (this.fitToWindowButton);
+        this.transparent = false;
 
         this.showHideButton = new TreeViewButton ('visible');
         this.showHideButton.OnClick (() => {
@@ -41,9 +36,17 @@ export class MeshItem extends TreeViewButtonItem
         });
         this.AppendButton (this.showHideButton);
 
-        this.OnClick (() => {
-            callbacks.onSelected (this.meshInstanceId);
+        this.OnClick ((ev) => {
+            callbacks.onSelected (this.meshInstanceId, ev);
         });
+        this.OnDoubleClick (() => {
+            callbacks.onFitToWindow (this.meshInstanceId);
+        });
+        if (IsDefined (callbacks.onContextMenu)) {
+            this.OnContextMenu ((ev) => {
+                callbacks.onContextMenu (this.meshInstanceId, ev);
+            });
+        }
     }
 
     GetMeshInstanceId ()
@@ -54,6 +57,31 @@ export class MeshItem extends TreeViewButtonItem
     IsVisible ()
     {
         return this.visible;
+    }
+
+    IsTransparent ()
+    {
+        return this.transparent;
+    }
+
+    SetTransparent (transparent)
+    {
+        this.transparent = transparent;
+        this.UpdateStateIcon ();
+    }
+
+    // The row icon shows if the part is shown, see-through or hidden, like in eDrawings.
+    UpdateStateIcon ()
+    {
+        if (!this.visible) {
+            this.SetIcon ('hidden');
+        } else if (this.transparent) {
+            this.SetIcon ('transparent');
+        } else {
+            this.SetIcon ('tree_mesh');
+        }
+        this.mainElement.classList.toggle ('hidden_item', !this.visible);
+        this.mainElement.classList.toggle ('transparent_item', this.visible && this.transparent);
     }
 
     SetVisible (visible, recurse)
@@ -67,6 +95,7 @@ export class MeshItem extends TreeViewButtonItem
         } else {
             this.showHideButton.SetImage ('hidden');
         }
+        this.UpdateStateIcon ();
         if (recurse === NavigatorItemRecurse.Parents) {
             if (this.parent instanceof NodeItem) {
                 let parentIsVisible = this.parent.CalculateIsVisible ();
@@ -85,17 +114,25 @@ export class NodeItem extends TreeViewGroupButtonItem
         this.callbacks = callbacks;
         this.visible = true;
 
-        this.fitToWindowButton = new TreeViewButton ('fit');
-        this.fitToWindowButton.OnClick (() => {
-            this.callbacks.onFitToWindow (nodeId);
-        });
-        this.AppendButton (this.fitToWindowButton);
-
         this.showHideButton = new TreeViewButton ('visible');
         this.showHideButton.OnClick (() => {
             this.callbacks.onShowHide (nodeId);
         });
         this.AppendButton (this.showHideButton);
+
+        if (IsDefined (this.callbacks.onSelected)) {
+            this.SetRowClickHandler ((ev) => {
+                this.callbacks.onSelected (nodeId, ev);
+            });
+            this.OnDoubleClick (() => {
+                this.callbacks.onFitToWindow (nodeId);
+            });
+        }
+        if (IsDefined (this.callbacks.onContextMenu)) {
+            this.OnContextMenu ((ev) => {
+                this.callbacks.onContextMenu (nodeId, ev);
+            });
+        }
     }
 
     GetNodeId ()
@@ -133,6 +170,7 @@ export class NodeItem extends TreeViewGroupButtonItem
         } else {
             this.showHideButton.SetImage ('hidden');
         }
+        this.mainElement.classList.toggle ('hidden_item', !this.visible);
         if (IsDefined (this.callbacks.onVisibilityChanged)) {
             this.callbacks.onVisibilityChanged (this.visible);
         }

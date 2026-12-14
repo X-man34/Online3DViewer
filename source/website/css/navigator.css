@@ -61,20 +61,8 @@ div.ov_navigator_tree_panel
 	overflow: auto;
 }
 
-div.ov_navigator_info_panel
-{
-	margin-top: 10px;
-	border-top: 1px solid var(--ov_border_color);
-	overflow: auto;
-}
-
 @media (hover)
 {
-
-div.ov_navigator_info_panel div.ov_navigator_info_panel_title:hover
-{
-	background: var(--ov_hover_color);
-}
 
 div.ov_navigator_button:hover
 {

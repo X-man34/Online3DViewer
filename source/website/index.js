@@ -23,6 +23,7 @@ import './css/sidebar.css';
 import './css/website.css';
 import './css/embed.css';
 import './css/account.css';
+import './css/viewerui.css';
 
 export const UI = {
     ButtonDialog,
@@ -72,14 +73,12 @@ export function StartWebsite ()
             modelLibraryDiv : document.getElementById ('model_library'),
             modelLibraryListDiv : document.getElementById ('model_library_list'),
             fileNameDiv : document.getElementById ('main_file_name'),
-            leftContainerDiv : document.getElementById ('main_left_container'),
-            navigatorDiv : document.getElementById ('main_navigator'),
-            navigatorSplitterDiv : document.getElementById ('main_navigator_splitter'),
-            rightContainerDiv : document.getElementById ('main_right_container'),
-            sidebarDiv : document.getElementById ('main_sidebar'),
-            sidebarSplitterDiv : document.getElementById ('main_sidebar_splitter'),
+            toolbarRightDiv : document.getElementById ('toolbar_right'),
+            toolRailDiv : document.getElementById ('tool_rail'),
+            floatingPanelHostDiv : document.getElementById ('floating_panel_host'),
             viewerDiv : document.getElementById ('main_viewer'),
-            fileInput : document.getElementById ('open_file')
+            fileInput : document.getElementById ('open_file'),
+            folderInput : document.getElementById ('open_folder')
         });
         website.Load ();
     });

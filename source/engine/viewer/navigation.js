@@ -451,7 +451,7 @@ export class Navigation
 
 		if (this.clickDetector.IsClick ()) {
 			let mouseCoords = this.mouse.GetPosition ();
-			this.Click (ev.which, mouseCoords);
+			this.Click (ev.which, mouseCoords, ev);
 		}
 	}
 
@@ -599,10 +599,10 @@ export class Navigation
 		this.callbacks.onUpdate ();
 	}
 
-	Click (button, mouseCoords)
+	Click (button, mouseCoords, ev)
 	{
 		if (this.onMouseClick) {
-			this.onMouseClick (button, mouseCoords);
+			this.onMouseClick (button, mouseCoords, ev);
 		}
 	}
 

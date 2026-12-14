@@ -39,28 +39,26 @@
 
 <body>
     <input type="file" id="open_file" style="display:none;" multiple></input>
+    <input type="file" id="open_folder" style="display:none;" webkitdirectory></input>
     <div class="header" id="header">
-        <div class="title">
-            <div class="title_left">
-                <a href="index.html">
+        <div class="ov_topbar">
+            <div class="ov_topbar_left">
+                <a class="ov_topbar_logo" href="index.html">
                     <svg class="logo_image"><use href="assets/images/3dviewer_net_logo_text.svg#logo"></use></svg>
                 </a>
+                <div class="main_file_name only_on_model" id="main_file_name"></div>
             </div>
-            <div class="title_right" id="header_buttons"></div>
-            <div class="main_file_name only_full_width" id="main_file_name"></div>
+            <div class="ov_topbar_center" id="toolbar"></div>
+            <div class="ov_topbar_right">
+                <div class="ov_topbar_actions" id="toolbar_right"></div>
+                <div class="title_right" id="header_buttons"></div>
+            </div>
         </div>
-        <div class="toolbar" id="toolbar"></div>
     </div>
     <div class="main" id="main">
-        <div class="main_left_container only_full_width" id="main_left_container">
-            <div class="main_navigator ov_panel_set_container" id="main_navigator"></div>
-            <div class="main_splitter" id="main_navigator_splitter"></div>
-        </div>
+        <div class="ov_tool_rail" id="tool_rail"></div>
         <div class="main_viewer" id="main_viewer"></div>
-        <div class="main_right_container only_full_width" id="main_right_container">
-            <div class="main_splitter" id="main_sidebar_splitter"></div>
-            <div class="main_sidebar ov_panel_set_right_container" id="main_sidebar"></div>
-        </div>
+        <div class="ov_floating_panel_host" id="floating_panel_host"></div>
     </div>
     <div class="intro ov_thin_scrollbar" id="intro">
         <div class="model_library ov_thin_scrollbar" id="model_library">

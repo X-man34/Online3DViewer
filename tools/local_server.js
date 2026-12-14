@@ -110,8 +110,25 @@ function ServeLocalModel(request, requestUrl, response) {
     ServeFile(request, response, path.resolve(modelPath));
 }
 
+// With HOST=0.0.0.0 other devices on the network can connect, for example a phone.
+// They only get the website and the API: no files outside the repo, and no dotfiles like .env.
+function IsLoopbackRequest(request) {
+    let address = request.socket.remoteAddress || '';
+    return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+function IsDotFilePath(pathname) {
+    return decodeURIComponent(pathname).split('/').some((part) => part.startsWith('.') && part.length > 0);
+}
+
 const server = http.createServer((request, response) => {
     let requestUrl = new URL(request.url, `http://${request.headers.host}`);
+    if (!IsLoopbackRequest(request)) {
+        if (requestUrl.pathname === '/local-model' || IsDotFilePath(requestUrl.pathname)) {
+            SendText(response, 403, 'Forbidden');
+            return;
+        }
+    }
     if (requestUrl.pathname.startsWith('/api/')) {
         ServeApi(request, requestUrl, response).catch((error) => {
             console.error(error);
@@ -133,6 +150,10 @@ const server = http.createServer((request, response) => {
     ServeStaticFile(request, requestUrl, response);
 });
 
-server.listen(port, '127.0.0.1', () => {
+const host = process.env.HOST || '127.0.0.1';
+server.listen(port, host, () => {
     console.log(`Online3DViewer local server running at http://localhost:${port}/website/`);
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+        console.log(`Listening on ${host}: other devices on the network can connect to port ${port}.`);
+    }
 });

@@ -32,6 +32,7 @@ import sectionmodel_test from './tests/sectionmodel_test.js';
 import viewermodel_test from './tests/viewermodel_test.js';
 import gltfloader_test from './tests/gltfloader_test.js';
 import server_test from './tests/server_test.js';
+import viewerui_test from './tests/viewerui_test.js';
 
 process.chdir (path.resolve ());
 SetGlobals ();
@@ -66,3 +67,4 @@ sectionmodel_test ();
 viewermodel_test ();
 gltfloader_test ();
 server_test ();
+viewerui_test ();

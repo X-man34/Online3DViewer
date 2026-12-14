@@ -48,9 +48,10 @@ export class TreeViewItem
         this.mainElement = CreateDiv ('ov_tree_item');
         this.mainElement.setAttribute ('title', this.name);
         this.nameElement = AddDiv (this.mainElement, 'ov_tree_item_name', this.name);
+        this.iconElement = null;
         if (IsDefined (icon)) {
-            let iconElement = CreateSvgIconElement (icon, 'ov_tree_item_icon');
-            InsertDomElementBefore (iconElement, this.nameElement);
+            this.iconElement = CreateSvgIconElement (icon, 'ov_tree_item_icon');
+            InsertDomElementBefore (this.iconElement, this.nameElement);
         }
     }
 
@@ -59,6 +60,59 @@ export class TreeViewItem
         this.mainElement.classList.add ('clickable');
         this.mainElement.style.cursor = 'pointer';
         this.mainElement.addEventListener ('click', onClick);
+    }
+
+    OnDoubleClick (onDoubleClick)
+    {
+        this.mainElement.addEventListener ('dblclick', (ev) => {
+            ev.preventDefault ();
+            onDoubleClick (ev);
+        });
+    }
+
+    OnContextMenu (onContextMenu)
+    {
+        this.mainElement.addEventListener ('contextmenu', (ev) => {
+            ev.preventDefault ();
+            onContextMenu (ev);
+        });
+    }
+
+    // Shows the item as selected, and when asked, opens its parents and scrolls it into view.
+    SetSelected (selected, scrollIntoView)
+    {
+        this.selected = selected;
+        if (this.selected) {
+            this.mainElement.classList.add ('selected');
+            if (scrollIntoView) {
+                let parent = this.parent;
+                while (parent !== null) {
+                    parent.ShowChildren (true);
+                    parent = parent.parent;
+                }
+                ScrollToView (this.mainElement);
+            }
+        } else {
+            this.mainElement.classList.remove ('selected');
+        }
+    }
+
+    IsSelected ()
+    {
+        return this.selected === true;
+    }
+
+    SetIcon (icon)
+    {
+        if (this.iconElement !== null) {
+            SetSvgIconImageElement (this.iconElement, icon);
+        }
+    }
+
+    // Hides the item when it doesn't match a search. Parents of matching items stay visible.
+    SetFilteredOut (filteredOut)
+    {
+        this.mainElement.classList.toggle ('filtered_out', filteredOut);
     }
 
     SetParent (parent)
@@ -78,26 +132,6 @@ export class TreeViewSingleItem extends TreeViewItem
     {
         super (name, icon);
         this.selected = false;
-    }
-
-    SetSelected (selected)
-    {
-        this.selected = selected;
-        if (this.selected) {
-            this.mainElement.classList.add ('selected');
-            let parent = this.parent;
-            if (parent === null) {
-                ScrollToView (this.mainElement);
-            } else {
-                while (parent !== null) {
-                    parent.ShowChildren (true);
-                    ScrollToView (this.mainElement);
-                    parent = parent.parent;
-                }
-            }
-        } else {
-            this.mainElement.classList.remove ('selected');
-        }
     }
 }
 
@@ -130,7 +164,33 @@ export class TreeViewGroupItem extends TreeViewItem
         this.closeButtonIcon = 'arrow_right';
 
         this.openCloseButton = CreateSvgIconElement (this.openButtonIcon, 'ov_tree_item_icon');
+        this.openCloseButton.classList.add ('ov_tree_item_expander');
         InsertDomElementBefore (this.openCloseButton, this.nameElement);
+        this.openCloseButton.addEventListener ('click', (ev) => {
+            ev.stopPropagation ();
+            this.ShowChildren (!this.isChildrenVisible);
+        });
+        this.onRowClick = null;
+        this.selected = false;
+    }
+
+    SetFilteredOut (filteredOut)
+    {
+        super.SetFilteredOut (filteredOut);
+        if (this.childrenDiv !== null) {
+            this.childrenDiv.classList.toggle ('filtered_out', filteredOut);
+        }
+    }
+
+    // By default a click on the row opens or closes it. With a handler, only the arrow does that.
+    SetRowClickHandler (onRowClick)
+    {
+        this.onRowClick = onRowClick;
+    }
+
+    GetChildren ()
+    {
+        return this.children;
     }
 
     AddChild (child)
@@ -189,8 +249,11 @@ export class TreeViewGroupItem extends TreeViewItem
             this.Show (this.isVisible);
             this.ShowChildren (this.isChildrenVisible);
             this.OnClick ((ev) => {
-                this.isChildrenVisible = !this.isChildrenVisible;
-                this.ShowChildren (this.isChildrenVisible);
+                if (this.onRowClick !== null) {
+                    this.onRowClick (ev);
+                } else {
+                    this.ShowChildren (!this.isChildrenVisible);
+                }
             });
         }
         return this.childrenDiv;

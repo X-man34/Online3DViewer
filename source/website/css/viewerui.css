@@ -1,0 +1,580 @@
+/* Layout of the viewer: a slim top bar, a tool rail on the left, and panels that float over the 3D view.
+   Only the theme variables are used for colors, so light and dark mode work the same way. */
+
+div.header
+{
+	overflow: visible;
+	border-bottom: 1px solid var(--ov_border_color);
+	position: relative;
+	z-index: 20;
+}
+
+div.ov_topbar
+{
+	display: flex;
+	align-items: center;
+	height: 48px;
+	padding: 0px 8px;
+	gap: 8px;
+}
+
+div.ov_topbar_left
+{
+	display: flex;
+	align-items: center;
+	min-width: 0px;
+	flex: 0 1 auto;
+}
+
+a.ov_topbar_logo
+{
+	display: block;
+	flex: none;
+}
+
+div.ov_topbar svg.logo_image
+{
+	width: 150px;
+	height: 32px;
+	display: block;
+}
+
+div.ov_topbar div.main_file_name
+{
+	font-weight: bold;
+	margin: 0px 0px 0px 14px;
+	padding-left: 14px;
+	border-left: 1px solid var(--ov_border_color);
+	max-width: 28vw;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	text-align: left;
+}
+
+div.ov_topbar_center
+{
+	flex: 1 1 auto;
+	display: flex;
+	justify-content: center;
+	min-width: 0px;
+}
+
+div.ov_topbar_right
+{
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: 4px;
+}
+
+div.ov_topbar_right div.title_right
+{
+	float: none;
+	display: flex;
+	align-items: center;
+}
+
+div.ov_topbar_right div.header_account
+{
+	float: none;
+	padding: 0px 0px 0px 6px;
+	border-left: 1px solid var(--ov_border_color);
+}
+
+div.ov_topbar div.ov_toolbar
+{
+	display: flex;
+	align-items: center;
+	overflow: visible;
+	background: transparent;
+}
+
+div.ov_topbar div.ov_toolbar div.ov_toolbar_button
+{
+	float: none;
+	padding: 8px;
+	margin: 0px 1px;
+	border-radius: 6px;
+	position: relative;
+}
+
+div.ov_topbar div.ov_toolbar div.ov_toolbar_button.menu
+{
+	padding-right: 18px;
+}
+
+div.ov_topbar div.ov_toolbar div.ov_toolbar_button.selected
+{
+	background: var(--ov_toolbar_selected_color);
+}
+
+div.ov_toolbar_button div.ov_svg_icon.ov_toolbar_caret
+{
+	width: 10px;
+	height: 10px;
+	position: absolute;
+	right: 5px;
+	top: 13px;
+	color: var(--ov_light_icon_color);
+}
+
+.only_small_width
+{
+	display: none;
+}
+
+/* Main area */
+
+div.main
+{
+	position: relative;
+}
+
+div.main_viewer
+{
+	float: left;
+}
+
+div.main_viewer canvas
+{
+	margin: 0px;
+	border: 0px;
+}
+
+/* Tool rail */
+
+div.ov_tool_rail
+{
+	float: left;
+	width: 48px;
+	height: 100%;
+	box-sizing: border-box;
+	padding-top: 6px;
+	background: var(--ov_toolbar_background_color);
+	border-right: 1px solid var(--ov_border_color);
+	user-select: none;
+}
+
+div.ov_tool_rail_button
+{
+	padding: 11px 14px;
+	cursor: pointer;
+	position: relative;
+	border-left: 3px solid transparent;
+}
+
+div.ov_tool_rail_button div.ov_svg_icon
+{
+	width: 18px;
+	height: 18px;
+}
+
+div.ov_tool_rail_button.open
+{
+	background: var(--ov_toolbar_selected_color);
+	border-left-color: var(--ov_selected_icon_color);
+}
+
+div.ov_tool_rail_button.open div.ov_svg_icon
+{
+	color: var(--ov_selected_icon_color);
+}
+
+div.ov_tool_rail_button.active::after
+{
+	content: '';
+	position: absolute;
+	right: 7px;
+	top: 7px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--ov_selected_icon_color);
+}
+
+div.ov_tool_rail_separator
+{
+	height: 1px;
+	margin: 6px 10px;
+	background: var(--ov_border_color);
+}
+
+/* Floating panels */
+
+div.ov_floating_panel
+{
+	position: absolute;
+	left: 56px;
+	top: 8px;
+	bottom: 8px;
+	width: 320px;
+	max-width: calc(100% - 72px);
+	box-sizing: border-box;
+	color: var(--ov_foreground_color);
+	background: var(--ov_background_color);
+	border: 1px solid var(--ov_border_color);
+	border-radius: 8px;
+	box-shadow: var(--ov_shadow);
+	z-index: 10;
+	overflow: hidden;
+}
+
+div.ov_floating_panel div.ov_floating_panel_title
+{
+	height: 42px;
+	box-sizing: border-box;
+	padding: 0px 8px 0px 14px;
+	display: flex;
+	align-items: center;
+	border-bottom: 1px solid var(--ov_border_color);
+	font-weight: bold;
+}
+
+div.ov_floating_panel div.ov_floating_panel_title_text
+{
+	flex: 1 1 auto;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+
+div.ov_floating_panel div.ov_floating_panel_close
+{
+	flex: none;
+	padding: 6px;
+	cursor: pointer;
+	color: var(--ov_light_icon_color);
+	border-radius: 5px;
+}
+
+div.ov_floating_panel div.ov_floating_panel_body
+{
+	position: absolute;
+	top: 42px;
+	bottom: 0px;
+	left: 0px;
+	right: 0px;
+	padding: 6px 12px 12px 12px;
+	overflow-y: auto;
+	overflow-x: hidden;
+}
+
+div.ov_floating_panel_body div.ov_sidebar_title
+{
+	display: none;
+}
+
+div.ov_floating_panel_body div.ov_floating_panel_text
+{
+	color: var(--ov_foreground_color);
+	opacity: 0.8;
+	font-size: 14px;
+	line-height: 1.5;
+	margin: 8px 0px;
+}
+
+div.ov_floating_panel_body div.ov_floating_panel_wide_button
+{
+	margin-top: 12px;
+	padding: 7px;
+}
+
+div.ov_explode_row
+{
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+input.ov_explode_slider
+{
+	flex: 1;
+	accent-color: var(--ov_selected_icon_color);
+	cursor: pointer;
+}
+
+div.ov_explode_value
+{
+	width: 40px;
+	text-align: right;
+	color: var(--ov_foreground_color);
+	font-variant-numeric: tabular-nums;
+}
+
+div.ov_properties_files
+{
+	margin-top: 16px;
+}
+
+/* Selection */
+
+div.ov_selection_chip
+{
+	position: absolute;
+	left: calc(50% + 24px);
+	transform: translateX(-50%);
+	bottom: 14px;
+	max-width: 40%;
+	padding: 6px 12px;
+	border-radius: 16px;
+	color: var(--ov_foreground_color);
+	background: var(--ov_background_color);
+	border: 1px solid var(--ov_selected_icon_color);
+	box-shadow: var(--ov_shadow);
+	font-size: 14px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	z-index: 5;
+	pointer-events: none;
+}
+
+div.ov_hover_label
+{
+	position: absolute;
+	padding: 4px 10px;
+	border-radius: 5px;
+	color: var(--ov_dialog_foreground_color);
+	background: var(--ov_dialog_background_color);
+	box-shadow: var(--ov_shadow);
+	font-size: 14px;
+	white-space: nowrap;
+	z-index: 15;
+	pointer-events: none;
+}
+
+div.ov_floating_panel div.ov_tree_view div.ov_tree_item.selected
+{
+	background: var(--ov_outline_button_hover_color);
+	font-weight: normal;
+}
+
+div.ov_floating_panel div.ov_tree_view div.ov_tree_item.selected div.ov_tree_item_name
+{
+	color: var(--ov_outline_button_text_color);
+}
+
+/* Menus */
+
+div.ov_popup.ov_menu
+{
+	width: auto;
+	min-width: 190px;
+	padding: 6px;
+	max-height: calc(100vh - 64px);
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+div.ov_menu div.ov_menu_item
+{
+	display: flex;
+	align-items: center;
+	padding: 7px 10px;
+	border-radius: 5px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+div.ov_menu div.ov_menu_item.disabled
+{
+	opacity: 0.5;
+	cursor: default;
+}
+
+div.ov_menu div.ov_menu_item_icon
+{
+	width: 18px;
+	height: 18px;
+	margin-right: 10px;
+	flex: none;
+}
+
+div.ov_menu div.ov_menu_item_name
+{
+	flex: 1 1 auto;
+}
+
+div.ov_menu div.ov_menu_item_shortcut
+{
+	margin-left: 24px;
+	font-size: 13px;
+	opacity: 0.6;
+}
+
+div.ov_menu div.ov_menu_separator
+{
+	height: 1px;
+	margin: 5px 4px;
+	background: var(--ov_border_color);
+}
+
+@media (hover)
+{
+
+div.ov_topbar div.ov_toolbar div.ov_toolbar_button:hover,
+div.ov_tool_rail_button:hover,
+div.ov_floating_panel div.ov_floating_panel_close:hover,
+div.ov_menu div.ov_menu_item:not(.disabled):hover
+{
+	background: var(--ov_hover_color);
+}
+
+}
+
+/* Parts panel: search box and row states */
+
+div.ov_floating_panel div.ov_navigator_tree_title.ov_parts_search
+{
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 6px 0;
+	padding: 0 8px;
+	height: 32px;
+	border: 1px solid var(--ov_border_color);
+	border-radius: 6px;
+	background: var(--ov_background_color);
+	font-weight: normal;
+	padding-top: 0;
+	padding-bottom: 0;
+}
+
+div.ov_floating_panel div.ov_parts_search:focus-within
+{
+	border-color: var(--ov_selected_icon_color);
+}
+
+div.ov_parts_search div.ov_parts_search_icon
+{
+	color: var(--ov_light_icon_color);
+	flex: none;
+}
+
+div.ov_parts_search input.ov_parts_search_input
+{
+	flex: 1;
+	min-width: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: var(--ov_foreground_color);
+	font-size: 14px;
+	font-family: inherit;
+}
+
+div.ov_parts_search div.ov_parts_search_clear
+{
+	color: var(--ov_light_icon_color);
+	cursor: pointer;
+	flex: none;
+}
+
+div.ov_tree_view div.filtered_out
+{
+	display: none !important;
+}
+
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_name,
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_icon
+{
+	opacity: 0.45;
+}
+
+div.ov_tree_view div.ov_tree_item.transparent_item div.ov_tree_item_icon
+{
+	opacity: 0.7;
+}
+
+@media (hover)
+{
+
+div.ov_tree_view div.ov_tree_item div.ov_tree_item_button
+{
+	visibility: hidden;
+}
+
+div.ov_tree_view div.ov_tree_item:hover div.ov_tree_item_button,
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_button
+{
+	visibility: visible;
+}
+
+}
+
+@media (max-width: 800px)
+{
+
+.only_small_width.only_on_model
+{
+	display: var(--ov_only_on_model_display);
+}
+
+div.ov_topbar svg.logo_image
+{
+	display: none;
+}
+
+div.ov_topbar div.main_file_name
+{
+	display: none;
+}
+
+div.ov_topbar_right div.header_account div.ov_text
+{
+	display: none;
+}
+
+div.ov_floating_panel
+{
+	left: 52px;
+	right: 4px;
+	top: 4px;
+	bottom: 4px;
+	width: auto;
+	max-width: none;
+}
+
+}
+
+/* Menus, popups and dialogs open above the top bar and the floating panels. */
+
+div.ov_modal_overlay
+{
+	z-index: 100;
+}
+
+div.ov_modal
+{
+	z-index: 101;
+}
+
+/* Properties and parts panel details */
+
+details.ov_property_details
+{
+	margin-top: 12px;
+	padding-top: 8px;
+	border-top: 1px solid var(--ov_border_color);
+}
+
+details.ov_property_details summary
+{
+	cursor: pointer;
+	padding: 4px 0px;
+	opacity: 0.8;
+}
+
+div.ov_parts_missing_files
+{
+	margin: 0px 0px 8px 0px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 1.4;
+	color: var(--ov_foreground_color);
+	background: var(--ov_hover_color);
+	border-left: 3px solid #e0a030;
+}

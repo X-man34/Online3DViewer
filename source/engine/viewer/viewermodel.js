@@ -233,6 +233,13 @@ export class ViewerMainModel
         return this.sectionPlanes.length > 0;
     }
 
+    GetClippingPlanes ()
+    {
+        return this.sectionPlanes.map ((sectionPlane) => {
+            return sectionPlane.plane;
+        });
+    }
+
     UpdateSectionClipping ()
     {
         let clippingPlanes = this.sectionPlanes.map ((sectionPlane) => {
@@ -264,6 +271,9 @@ export class ViewerMainModel
         SetMaterialClippingPlanes (object.material, clippingPlanes);
         if (object.userData.threeMaterials) {
             SetMaterialClippingPlanes (object.userData.threeMaterials, clippingPlanes);
+        }
+        if (object.userData.opaqueMaterials) {
+            SetMaterialClippingPlanes (object.userData.opaqueMaterials, clippingPlanes);
         }
     }
 
@@ -614,6 +624,21 @@ export class ViewerMainModel
             this.componentTranslations.delete (key);
         } else {
             this.componentTranslations.set (key, translation.clone ());
+        }
+        this.ApplyComponentTranslations ();
+        this.UpdateSectionCapModel ();
+    }
+
+    // Sets many translations at once, so the model is updated only one time.
+    SetComponentTranslations (items)
+    {
+        for (let item of items) {
+            let key = this.GetComponentTranslationKey (item.meshInstanceId);
+            if (item.translation.lengthSq () < 1.0e-16) {
+                this.componentTranslations.delete (key);
+            } else {
+                this.componentTranslations.set (key, item.translation.clone ());
+            }
         }
         this.ApplyComponentTranslations ();
         this.UpdateSectionCapModel ();
