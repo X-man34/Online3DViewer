@@ -18,6 +18,9 @@ import { Sidebar } from './sidebar.js';
 import { CreateDefaultSectionSettings, SectionViewPanel } from './sectionviewpanel.js';
 import { ThemeHandler } from './themehandler.js';
 import { ThreeModelLoaderUI } from './threemodelloaderui.js';
+import { DownloadedFileCache, GetFileListKey, GetVersionedUrlKey, OpenedModelCache } from './modelcache.js';
+import { IsGltfInputFiles } from '../engine/threejs/gltfloader.js';
+import { FileSource } from '../engine/io/fileutils.js';
 import { Toolbar } from './toolbar.js';
 import { DownloadModel, ShowExportDialog } from './exportdialog.js';
 import { ShowSnapshotDialog } from './snapshotdialog.js';
@@ -193,6 +196,9 @@ export class Website
         this.filesPanel = new NavigatorFilesPanel (AddDiv (propertiesDiv, 'ov_properties_files'));
         this.filesPanel.Show (true);
         this.modelLoaderUI = new ThreeModelLoaderUI ();
+        this.openedModelCache = new OpenedModelCache ();
+        this.isPreparingModelLoad = false;
+        this.downloadedFileCache = new DownloadedFileCache ();
         this.themeHandler = new ThemeHandler ();
         this.highlightColor = new RGBColor (142, 201, 240);
         this.outlineColor = new RGBColor (51, 147, 189);
@@ -251,6 +257,7 @@ export class Website
         this.SetUIState (WebsiteUIState.Intro);
 
         this.hashHandler.SetEventListener (this.OnHashChange.bind (this));
+        this.InitHistoryNavigation ();
         if (!this.LoadModelFromQueryParameters ()) {
             this.OnHashChange ();
         }
@@ -258,6 +265,49 @@ export class Website
         window.addEventListener ('resize', () => {
 			this.layouter.Resize ();
 		});
+    }
+
+    // The logo goes back to the model library without reloading the page, so models opened in
+    // this visit stay in memory. The browser's back button works the same way.
+    InitHistoryNavigation ()
+    {
+        let logo = document.querySelector ('.ov_topbar_logo');
+        if (logo !== null) {
+            logo.addEventListener ('click', (ev) => {
+                if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) {
+                    return;
+                }
+                ev.preventDefault ();
+                this.ShowModelLibrary (true);
+            });
+        }
+        window.addEventListener ('popstate', () => {
+            if (this.LoadModelFromQueryParameters ()) {
+                return;
+            }
+            // A change of the hash is handled by the hash handler.
+            if (this.hashHandler.HasHash ()) {
+                return;
+            }
+            this.ShowModelLibrary (false);
+        });
+    }
+
+    ShowModelLibrary (addHistoryEntry)
+    {
+        if (this.IsLoadingModel ()) {
+            return;
+        }
+        if (addHistoryEntry && (window.location.search.length > 0 || window.location.hash.length > 0)) {
+            window.history.pushState (null, '', window.location.pathname);
+        }
+        this.ClearModel ();
+        this.SetUIState (WebsiteUIState.Intro);
+    }
+
+    IsLoadingModel ()
+    {
+        return this.isPreparingModelLoad || this.modelLoaderUI.InProgress ();
     }
 
     HasLoadedModel ()
@@ -857,7 +907,10 @@ export class Website
                     AddDomElement (this.accountDiv, 'a', 'ov_account_button outline', Loc ('Manage models')).href = 'admin.html';
                 }
                 AddButton (this.accountDiv, Loc ('Sign out'), () => {
-                    CallApi ('POST', 'auth/logout').then (() => {
+                    CallApi ('POST', 'auth/logout').then (async () => {
+                        // Private models must not stay on this device after signing out.
+                        this.openedModelCache.Clear ();
+                        await this.downloadedFileCache.Clear ();
                         window.location.reload ();
                     }).catch ((error) => {
                         ShowMessageDialog (Loc ('Sign out failed'), error.message, null);
@@ -895,6 +948,10 @@ export class Website
                 let itemDiv = AddTextDiv (listDiv, 'model_library_item', model.displayName);
                 itemDiv.setAttribute ('title', model.displayName);
                 itemDiv.addEventListener ('click', () => {
+                    if (this.IsLoadingModel ()) {
+                        return;
+                    }
+                    window.history.pushState (null, '', window.location.pathname + '?model=' + encodeURIComponent (model.slug));
                     this.LoadLibraryModelBySlug (model.slug, 'library');
                 });
             }
@@ -1001,7 +1058,7 @@ export class Website
     {
         let inputFiles = InputFilesFromUrls (urls);
         this.LoadModelFromInputFiles (inputFiles, settings, libraryModel);
-        this.ClearHashIfNotOnlyUrlList ();
+        this.ClearHashIfNotOnlyUrlList (inputFiles);
     }
 
     LoadModelFromFileList (files)
@@ -1011,24 +1068,79 @@ export class Website
         importSettings.defaultColor = this.settings.defaultColor;
         let inputFiles = InputFilesFromFileObjects (files);
         this.LoadModelFromInputFiles (inputFiles, importSettings);
-        this.ClearHashIfNotOnlyUrlList ();
+        this.ClearHashIfNotOnlyUrlList (inputFiles);
     }
 
-    LoadModelFromInputFiles (files, settings, libraryModel = null)
+    // Models opened before in this visit are shown from memory. Library files downloaded before
+    // are read from the browser's cache instead of downloading them again.
+    async LoadModelFromInputFiles (files, settings, libraryModel = null)
     {
-        this.modelLoaderUI.LoadModel (files, settings, {
+        if (this.IsLoadingModel ()) {
+            return;
+        }
+        let isGltf = IsGltfInputFiles (files);
+        let callbacks = this.CreateModelLoadCallbacks (files, libraryModel, isGltf, new Set ());
+        if (!isGltf) {
+            let opened = this.openedModelCache.Get (GetFileListKey (files));
+            if (opened !== null) {
+                callbacks.isFromMemory = true;
+                ReplaceDefaultMaterialsColor (opened.importResult.model, settings.defaultColor, settings.defaultLineColor);
+                this.modelLoaderUI.LoadImportResult (opened.fileList, opened.importResult, callbacks);
+                return;
+            }
+        }
+        if (this.downloadedFileCache.IsAvailable () && files.some ((file) => file.source === FileSource.Url)) {
+            this.SetUIState (WebsiteUIState.Loading);
+            this.isPreparingModelLoad = true;
+            try {
+                callbacks.keysFromDisk = await this.downloadedFileCache.FillInputFiles (files);
+            } finally {
+                this.isPreparingModelLoad = false;
+            }
+        }
+        this.modelLoaderUI.LoadModel (files, settings, callbacks);
+    }
+
+    // Keeps what was loaded, for the next time the same model is opened.
+    StoreLoadedModel (inputFiles, importResult, isGltf, mainFileWasSelected, keysFromDisk)
+    {
+        let importer = this.modelLoaderUI.GetImporter ();
+        let files = isGltf ? inputFiles : importer.GetFileList ().GetFiles ();
+        if (!isGltf && !mainFileWasSelected) {
+            let fileList = importer.GetFileList ();
+            this.openedModelCache.Put (GetFileListKey (fileList.GetFiles ()), fileList, importResult);
+        }
+        for (let file of files) {
+            if (file.source !== FileSource.Url || file.content === null || file.content === undefined || file.content.byteLength === 0) {
+                continue;
+            }
+            let key = GetVersionedUrlKey (file.data);
+            if (key !== null && !keysFromDisk.has (key)) {
+                this.downloadedFileCache.Put (key, file.content);
+            }
+        }
+    }
+
+    CreateModelLoadCallbacks (files, libraryModel, isGltf, keysFromDisk)
+    {
+        let callbacks = {
+            keysFromDisk : keysFromDisk,
+            isFromMemory : false,
             onStart : () =>
             {
                 this.SetUIState (WebsiteUIState.Loading);
                 this.ClearModel ();
             },
-            onFinish : (importResult, threeObject) =>
+            onFinish : (importResult, threeObject, mainFileWasSelected) =>
             {
                 this.SetUIState (WebsiteUIState.Model);
                 this.OnModelLoaded (importResult, threeObject);
                 this.SetLibraryModel (libraryModel);
                 let importedExtension = GetFileExtension (importResult.mainFile);
                 HandleEvent ('model_loaded', importedExtension);
+                if (!callbacks.isFromMemory) {
+                    this.StoreLoadedModel (files, importResult, isGltf, mainFileWasSelected, callbacks.keysFromDisk);
+                }
             },
             onRender : () =>
             {
@@ -1060,13 +1172,13 @@ export class Website
                     });
                 }
             }
-        });
+        };
+        return callbacks;
     }
 
-    ClearHashIfNotOnlyUrlList ()
+    ClearHashIfNotOnlyUrlList (inputFiles)
     {
-        let importer = this.modelLoaderUI.GetImporter ();
-        let isOnlyUrl = importer.GetFileList ().IsOnlyUrlSource ();
+        let isOnlyUrl = inputFiles.length > 0 && inputFiles.every ((file) => file.source === FileSource.Url);
         if (!isOnlyUrl && this.hashHandler.HasHash ()) {
             this.hashHandler.SkipNextEventHandler ();
             this.hashHandler.ClearHash ();

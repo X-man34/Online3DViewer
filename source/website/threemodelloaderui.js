@@ -19,9 +19,29 @@ export class ThreeModelLoaderUI
         if (this.modelLoader.InProgress ()) {
             return;
         }
+        this.modelLoader.LoadModel (inputFiles, settings, this.CreateLoaderCallbacks (callbacks));
+    }
 
+    // Shows a model that was imported before and kept in memory.
+    LoadImportResult (fileList, importResult, callbacks)
+    {
+        if (this.modelLoader.InProgress ()) {
+            return;
+        }
+        this.modelLoader.LoadImportResult (fileList, importResult, this.CreateLoaderCallbacks (callbacks));
+    }
+
+    InProgress ()
+    {
+        return this.modelLoader.InProgress ();
+    }
+
+    // onFinish gets a third parameter: true if the person picked the main file from a list.
+    CreateLoaderCallbacks (callbacks)
+    {
         let progressDialog = null;
-        this.modelLoader.LoadModel (inputFiles, settings, {
+        let mainFileWasSelected = false;
+        return {
             onLoadStart : () => {
                 this.CloseDialogIfOpen ();
                 callbacks.onStart ();
@@ -34,6 +54,7 @@ export class ThreeModelLoaderUI
             onFileLoadProgress : (current, total) => {
             },
             onSelectMainFile : (fileNames, selectFile) => {
+                mainFileWasSelected = true;
                 progressDialog.Close ();
                 this.modalDialog = this.ShowFileSelectorDialog (fileNames, (index) => {
                     progressDialog.Open ();
@@ -48,7 +69,7 @@ export class ThreeModelLoaderUI
             },
             onModelFinished : (importResult, threeObject) => {
                 progressDialog.Close ();
-                callbacks.onFinish (importResult, threeObject);
+                callbacks.onFinish (importResult, threeObject, mainFileWasSelected);
             },
             onTextureLoaded : () => {
                 callbacks.onRender ();
@@ -58,7 +79,7 @@ export class ThreeModelLoaderUI
                 callbacks.onError (importError);
                 this.modalDialog = this.ShowErrorDialog (importError);
             },
-        });
+        };
     }
 
     GetModelLoader ()

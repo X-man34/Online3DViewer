@@ -11,12 +11,15 @@ export class InputFile
      * @param {FileSource} source Source of the file.
      * @param {string|File} data If the file source is url, this must be the url string. If the file source
      * is file, this must be a {@link File} object.
+     * @param {ArrayBuffer} [content] The content of the file, if it is already known, for example from a
+     * cache. The file is not downloaded or read then.
      */
-    constructor (name, source, data)
+    constructor (name, source, data, content)
     {
         this.name = name;
         this.source = source;
         this.data = data;
+        this.content = (content === undefined ? null : content);
     }
 }
 
@@ -69,6 +72,9 @@ export class ImporterFileList
         this.files = [];
         for (let inputFile of inputFiles) {
             let file = new ImporterFile (inputFile.name, inputFile.source, inputFile.data);
+            if (inputFile.content !== undefined && inputFile.content !== null) {
+                file.SetContent (inputFile.content);
+            }
             this.files.push (file);
         }
     }

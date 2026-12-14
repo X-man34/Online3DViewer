@@ -5,6 +5,9 @@ import { GetStandardViewDirections, StandardView } from '../../source/engine/vie
 import { ViewHistory } from '../../source/website/viewhistory.js';
 import { CalculateExplodeDirections } from '../../source/website/explode.js';
 import * as THREE from 'three';
+import { GetFileListKey, GetVersionedUrlKey, OpenedModelCache } from '../../source/website/modelcache.js';
+import { ImporterFileList, InputFile } from '../../source/engine/import/importerfiles.js';
+import { FileSource } from '../../source/engine/io/fileutils.js';
 
 export default function suite ()
 {
@@ -96,6 +99,41 @@ describe ('Explode', function () {
             { meshInstanceId : 'a', center : new THREE.Vector3 (1.0, 2.0, 3.0) }
         ];
         assert.strictEqual (CalculateExplodeDirections (centers).length, 0);
+    });
+});
+
+
+describe ('Model Cache', function () {
+    it ('Versioned url key', function () {
+        let signed = 'https://bucket.r2.dev/models/abc/part.step?X-Amz-Expires=600&X-Amz-Signature=123';
+        let signedAgain = 'https://bucket.r2.dev/models/abc/part.step?X-Amz-Expires=600&X-Amz-Signature=456';
+        assert.strictEqual (GetVersionedUrlKey (signed), 'https://bucket.r2.dev/models/abc/part.step');
+        assert.strictEqual (GetVersionedUrlKey (signed), GetVersionedUrlKey (signedAgain));
+        assert.strictEqual (GetVersionedUrlKey ('https://example.com/part.step'), null);
+    });
+
+    it ('File list key', function () {
+        let a = new InputFile ('a.obj', FileSource.Url, 'https://example.com/a.obj');
+        let b = new InputFile ('a.mtl', FileSource.Url, 'https://example.com/a.mtl');
+        assert.strictEqual (GetFileListKey ([a, b]), GetFileListKey ([b, a]));
+        assert.notStrictEqual (GetFileListKey ([a]), GetFileListKey ([a, b]));
+        assert.strictEqual (GetFileListKey ([]), null);
+        let file = { name : 'a.stl', size : 10, lastModified : 5 };
+        let local = new InputFile ('a.stl', FileSource.File, file);
+        assert.strictEqual (GetFileListKey ([local]), 'file:a.stl:10:5');
+    });
+
+    it ('Keeps the most recent models', function () {
+        let cache = new OpenedModelCache ();
+        for (let i = 0; i < 6; i++) {
+            cache.Put ('model' + i, new ImporterFileList (), { model : i });
+        }
+        assert.strictEqual (cache.Get ('model0'), null);
+        assert.strictEqual (cache.Get ('model1'), null);
+        assert.strictEqual (cache.Get ('model2').importResult.model, 2);
+        cache.Put ('model6', new ImporterFileList (), { model : 6 });
+        assert.notStrictEqual (cache.Get ('model2'), null);
+        assert.strictEqual (cache.Get ('model3'), null);
     });
 });
 
