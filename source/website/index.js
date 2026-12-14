@@ -1,5 +1,6 @@
 import { Loc } from '../engine/core/localization.js';
 import { AddDiv, AddDomElement } from '../engine/viewer/domutils.js';
+import { Admin } from './admin.js';
 import { Embed } from './embed.js';
 import { Website } from './website.js';
 import { SetEventHandler, HandleEvent } from './eventhandler.js';
@@ -21,6 +22,7 @@ import './css/navigator.css';
 import './css/sidebar.css';
 import './css/website.css';
 import './css/embed.css';
+import './css/account.css';
 
 export const UI = {
     ButtonDialog,
@@ -80,6 +82,16 @@ export function StartWebsite ()
             fileInput : document.getElementById ('open_file')
         });
         website.Load ();
+    });
+}
+
+export function StartAdmin ()
+{
+    window.addEventListener ('load', () => {
+        let admin = new Admin ({
+            contentDiv : document.getElementById ('admin_content')
+        });
+        admin.Load ();
     });
 }
 

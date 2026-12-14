@@ -152,12 +152,15 @@ div.ov_select_container
 
 div.ov_select_container:after
 {
-	font-family: "O3DVIcons";
-	font-size: 18px;
-    content: "\f101";
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-right: 2px solid var(--ov_icon_color);
+	border-bottom: 2px solid var(--ov_icon_color);
 	position: absolute;
-    right: 6px;
-    top: 6px;
+	right: 11px;
+	top: 50%;
+	transform: translateY(-70%) rotate(45deg);
 	pointer-events: none;
 }
 

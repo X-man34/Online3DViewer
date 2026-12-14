@@ -58,11 +58,13 @@
 	},
 	"devDependencies": {
 		"@types/node": "^22.15.0",
+		"aws4fetch": "^1.0.20",
 		"esbuild": "^0.25.4",
 		"eslint": "^8.57.0",
 		"eslint-plugin-unused-imports": "^4.1.0",
 		"fantasticon": "^1.2.2",
 		"http-server": "^14.0.0",
+		"jose": "^6.3.1",
 		"jsdoc": "^4.0.4",
 		"mocha": "^11.5.0",
 		"oslllo-svg-fixer": "^3.0.0",
@@ -91,8 +93,7 @@
 			"DracoDecoderModule": "readonly",
 			"rhino3dm": "readonly",
 			"WebIFC": "readonly",
-			"occtimportjs": "readonly",
-			"BUCKET_BASE_URL": "readonly"
+			"occtimportjs": "readonly"
 		},
 		"parserOptions": {
 			"ecmaVersion": 12,
