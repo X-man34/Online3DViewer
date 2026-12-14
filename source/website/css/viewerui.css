@@ -398,6 +398,86 @@ div.ov_menu div.ov_menu_item:not(.disabled):hover
 
 }
 
+/* Parts panel: search box and row states */
+
+div.ov_floating_panel div.ov_navigator_tree_title.ov_parts_search
+{
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 6px 0;
+	padding: 0 8px;
+	height: 32px;
+	border: 1px solid var(--ov_border_color);
+	border-radius: 6px;
+	background: var(--ov_background_color);
+	font-weight: normal;
+	padding-top: 0;
+	padding-bottom: 0;
+}
+
+div.ov_floating_panel div.ov_parts_search:focus-within
+{
+	border-color: var(--ov_selected_icon_color);
+}
+
+div.ov_parts_search div.ov_parts_search_icon
+{
+	color: var(--ov_light_icon_color);
+	flex: none;
+}
+
+div.ov_parts_search input.ov_parts_search_input
+{
+	flex: 1;
+	min-width: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: var(--ov_foreground_color);
+	font-size: 14px;
+	font-family: inherit;
+}
+
+div.ov_parts_search div.ov_parts_search_clear
+{
+	color: var(--ov_light_icon_color);
+	cursor: pointer;
+	flex: none;
+}
+
+div.ov_tree_view div.filtered_out
+{
+	display: none !important;
+}
+
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_name,
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_icon
+{
+	opacity: 0.45;
+}
+
+div.ov_tree_view div.ov_tree_item.transparent_item div.ov_tree_item_icon
+{
+	opacity: 0.7;
+}
+
+@media (hover)
+{
+
+div.ov_tree_view div.ov_tree_item div.ov_tree_item_button
+{
+	visibility: hidden;
+}
+
+div.ov_tree_view div.ov_tree_item:hover div.ov_tree_item_button,
+div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_button
+{
+	visibility: visible;
+}
+
+}
+
 @media (max-width: 800px)
 {
 

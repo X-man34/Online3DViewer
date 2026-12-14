@@ -272,6 +272,9 @@ export class ViewerMainModel
         if (object.userData.threeMaterials) {
             SetMaterialClippingPlanes (object.userData.threeMaterials, clippingPlanes);
         }
+        if (object.userData.opaqueMaterials) {
+            SetMaterialClippingPlanes (object.userData.opaqueMaterials, clippingPlanes);
+        }
     }
 
     UpdateSectionCapModel ()

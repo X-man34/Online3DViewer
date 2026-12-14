@@ -48,9 +48,10 @@ export class TreeViewItem
         this.mainElement = CreateDiv ('ov_tree_item');
         this.mainElement.setAttribute ('title', this.name);
         this.nameElement = AddDiv (this.mainElement, 'ov_tree_item_name', this.name);
+        this.iconElement = null;
         if (IsDefined (icon)) {
-            let iconElement = CreateSvgIconElement (icon, 'ov_tree_item_icon');
-            InsertDomElementBefore (iconElement, this.nameElement);
+            this.iconElement = CreateSvgIconElement (icon, 'ov_tree_item_icon');
+            InsertDomElementBefore (this.iconElement, this.nameElement);
         }
     }
 
@@ -99,6 +100,13 @@ export class TreeViewItem
     IsSelected ()
     {
         return this.selected === true;
+    }
+
+    SetIcon (icon)
+    {
+        if (this.iconElement !== null) {
+            SetSvgIconImageElement (this.iconElement, icon);
+        }
     }
 
     // Hides the item when it doesn't match a search. Parents of matching items stay visible.
@@ -164,6 +172,14 @@ export class TreeViewGroupItem extends TreeViewItem
         });
         this.onRowClick = null;
         this.selected = false;
+    }
+
+    SetFilteredOut (filteredOut)
+    {
+        super.SetFilteredOut (filteredOut);
+        if (this.childrenDiv !== null) {
+            this.childrenDiv.classList.toggle ('filtered_out', filteredOut);
+        }
     }
 
     // By default a click on the row opens or closes it. With a handler, only the arrow does that.

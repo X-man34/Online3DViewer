@@ -504,6 +504,15 @@ export class Website
                 this.navigator.SetMeshesVisible (meshIds, false);
             }
         });
+        let allTransparent = meshIds.every ((meshId) => this.navigator.IsMeshTransparent (meshId));
+        items.push ({
+            name : allTransparent ? Loc ('Make solid') : Loc ('Make transparent'),
+            icon : allTransparent ? 'tree_mesh' : 'transparent',
+            shortcut : 'T',
+            onClick : () => {
+                this.navigator.SetMeshesTransparent (meshIds, !allTransparent);
+            }
+        });
         if (this.navigator.MeshItemCount () > 1) {
             let isIsolated = this.navigator.AreOnlyMeshesVisible (meshIds);
             items.push ({
@@ -569,6 +578,25 @@ export class Website
                 shortcut : 'F',
                 onClick : () => {
                     this.FitModelToWindow (false);
+                }
+            },
+            { separator : true },
+            {
+                name : Loc ('Undo'),
+                icon : 'undo',
+                shortcut : 'Ctrl+Z',
+                disabled : !this.navigator.history.CanUndo (),
+                onClick : () => {
+                    this.navigator.Undo ();
+                }
+            },
+            {
+                name : Loc ('Redo'),
+                icon : 'redo',
+                shortcut : 'Ctrl+Y',
+                disabled : !this.navigator.history.CanRedo (),
+                onClick : () => {
+                    this.navigator.Redo ();
                 }
             },
             { separator : true },
@@ -851,6 +879,9 @@ export class Website
     {
         this.viewer.SetMeshesVisibility ((meshUserData) => {
             return this.navigator.IsMeshVisible (meshUserData.originalMeshInstance.id);
+        });
+        this.viewer.SetMeshesTransparency (0.25, (meshUserData) => {
+            return this.navigator.IsMeshTransparent (meshUserData.originalMeshInstance.id);
         });
     }
 
@@ -1524,7 +1555,19 @@ export class Website
     {
         let key = ev.key;
         let hasCommandKey = ev.ctrlKey || ev.metaKey;
-        if (hasCommandKey || ev.altKey) {
+        if (ev.altKey) {
+            return false;
+        }
+        if (hasCommandKey) {
+            let lowerKey = key.toLowerCase ();
+            if (lowerKey === 'z' && !ev.shiftKey) {
+                this.navigator.Undo ();
+                return true;
+            }
+            if (lowerKey === 'y' || (lowerKey === 'z' && ev.shiftKey)) {
+                this.navigator.Redo ();
+                return true;
+            }
             return false;
         }
         if (key === 'Escape') {
@@ -1543,6 +1586,14 @@ export class Website
             let meshIds = this.navigator.GetSelectedMeshIds ();
             if (meshIds.length > 0) {
                 this.navigator.SetMeshesVisible (meshIds, false);
+            }
+            return true;
+        }
+        if (key === 't' || key === 'T') {
+            let meshIds = this.navigator.GetSelectedMeshIds ();
+            if (meshIds.length > 0) {
+                let allTransparent = meshIds.every ((meshId) => this.navigator.IsMeshTransparent (meshId));
+                this.navigator.SetMeshesTransparent (meshIds, !allTransparent);
             }
             return true;
         }

@@ -1,5 +1,6 @@
 import { NavigatorMeshesPanel } from './navigatormeshespanel.js';
 import { NavigatorItemRecurse } from './navigatoritems.js';
+import { ViewHistory } from './viewhistory.js';
 
 export const SelectionMode =
 {
@@ -33,6 +34,7 @@ export class Navigator
         this.selectedMeshes = new Map ();
         this.selectedMaterialIndex = null;
         this.tempSelectedMeshId = null;
+        this.history = new ViewHistory (50);
 
         this.meshesPanel = new NavigatorMeshesPanel (this.partsDiv);
         this.meshesPanel.Show (true);
@@ -121,18 +123,21 @@ export class Navigator
 
     ShowAllMeshes (show)
     {
+        this.SaveHistory ();
         this.meshesPanel.ShowAllMeshes (show);
         this.callbacks.onMeshVisibilityChanged ();
     }
 
     ToggleNodeVisibility (nodeId)
     {
+        this.SaveHistory ();
         this.meshesPanel.ToggleNodeVisibility (nodeId);
         this.callbacks.onMeshVisibilityChanged ();
     }
 
     ToggleMeshVisibility (meshInstanceId)
     {
+        this.SaveHistory ();
         this.meshesPanel.ToggleMeshVisibility (meshInstanceId);
         this.callbacks.onMeshVisibilityChanged ();
     }
@@ -144,12 +149,14 @@ export class Navigator
 
     IsolateMesh (meshInstanceId)
     {
+        this.SaveHistory ();
         this.meshesPanel.IsolateMesh (meshInstanceId);
         this.callbacks.onMeshVisibilityChanged ();
     }
 
     SetMeshesVisible (meshIds, visible)
     {
+        this.SaveHistory ();
         for (let meshId of meshIds) {
             this.meshesPanel.GetMeshItem (meshId).SetVisible (visible, NavigatorItemRecurse.Parents);
         }
@@ -158,11 +165,89 @@ export class Navigator
 
     IsolateMeshes (meshIds)
     {
+        this.SaveHistory ();
         this.meshesPanel.ShowAllMeshes (false);
         for (let meshId of meshIds) {
             this.meshesPanel.GetMeshItem (meshId).SetVisible (true, NavigatorItemRecurse.Parents);
         }
         this.callbacks.onMeshVisibilityChanged ();
+    }
+
+    IsMeshTransparent (meshInstanceId)
+    {
+        return this.meshesPanel.GetMeshItem (meshInstanceId).IsTransparent ();
+    }
+
+    SetMeshesTransparent (meshIds, transparent)
+    {
+        this.SaveHistory ();
+        for (let meshId of meshIds) {
+            this.meshesPanel.GetMeshItem (meshId).SetTransparent (transparent);
+        }
+        this.callbacks.onMeshVisibilityChanged ();
+    }
+
+    // Shows every part, solid, as it was when the model loaded.
+    ResetDisplayState ()
+    {
+        this.SaveHistory ();
+        this.meshesPanel.ShowAllMeshes (true);
+        this.meshesPanel.EnumerateMeshItems ((meshItem) => {
+            meshItem.SetTransparent (false);
+            return true;
+        });
+        this.callbacks.onMeshVisibilityChanged ();
+    }
+
+    GetDisplayStateSnapshot ()
+    {
+        let snapshot = new Map ();
+        this.meshesPanel.EnumerateMeshItems ((meshItem) => {
+            snapshot.set (meshItem.GetMeshInstanceId ().GetKey (), {
+                visible : meshItem.IsVisible (),
+                transparent : meshItem.IsTransparent ()
+            });
+            return true;
+        });
+        return snapshot;
+    }
+
+    RestoreDisplayStateSnapshot (snapshot)
+    {
+        this.meshesPanel.EnumerateMeshItems ((meshItem) => {
+            let state = snapshot.get (meshItem.GetMeshInstanceId ().GetKey ());
+            if (state !== undefined) {
+                meshItem.SetVisible (state.visible, NavigatorItemRecurse.Parents);
+                meshItem.SetTransparent (state.transparent);
+            }
+            return true;
+        });
+        this.callbacks.onMeshVisibilityChanged ();
+    }
+
+    SaveHistory ()
+    {
+        this.history.Push (this.GetDisplayStateSnapshot ());
+    }
+
+    Undo ()
+    {
+        let snapshot = this.history.Undo (this.GetDisplayStateSnapshot ());
+        if (snapshot === null) {
+            return false;
+        }
+        this.RestoreDisplayStateSnapshot (snapshot);
+        return true;
+    }
+
+    Redo ()
+    {
+        let snapshot = this.history.Redo (this.GetDisplayStateSnapshot ());
+        if (snapshot === null) {
+            return false;
+        }
+        this.RestoreDisplayStateSnapshot (snapshot);
+        return true;
     }
 
     AreOnlyMeshesVisible (meshIds)
@@ -318,6 +403,7 @@ export class Navigator
     Clear ()
     {
         this.meshesPanel.Clear ();
+        this.history.Clear ();
         this.selectedMeshes = new Map ();
         this.selectedMaterialIndex = null;
         this.tempSelectedMeshId = null;

@@ -668,7 +668,12 @@ export class Viewer
         this.hasOutline = false;
         this.outlineRenderer.SetColor (outlineColor);
         this.mainModel.EnumerateMeshesAndLines ((mesh) => {
-            mesh.layers.enable (OutlineDepthLayer);
+            // A see-through part must not hide the outline of the parts behind it.
+            if (mesh.userData.opaqueMaterials) {
+                mesh.layers.disable (OutlineDepthLayer);
+            } else {
+                mesh.layers.enable (OutlineDepthLayer);
+            }
             if (isOutlined (mesh.userData)) {
                 mesh.layers.enable (OutlineMaskLayer);
                 this.hasOutline = true;
@@ -676,6 +681,56 @@ export class Viewer
                 mesh.layers.disable (OutlineMaskLayer);
             }
         });
+        this.Render ();
+    }
+
+    /**
+     * Makes some meshes see-through, and the others opaque again.
+     * @param {number} opacity The opacity of the see-through meshes, between 0.0 and 1.0.
+     * @param {function(object): boolean} isTransparent Gets the user data of a mesh, and returns
+     * if it should be see-through.
+     */
+    SetMeshesTransparency (opacity, isTransparent)
+    {
+        function CreateTransparentMaterial (material)
+        {
+            let transparentMaterial = material.clone ();
+            transparentMaterial.transparent = true;
+            transparentMaterial.opacity = material.opacity * opacity;
+            transparentMaterial.depthWrite = false;
+            return transparentMaterial;
+        }
+
+        function DisposeMaterials (materials)
+        {
+            if (Array.isArray (materials)) {
+                for (let material of materials) {
+                    material.dispose ();
+                }
+            } else {
+                materials.dispose ();
+            }
+        }
+
+        this.mainModel.EnumerateMeshes ((mesh) => {
+            let transparent = isTransparent (mesh.userData);
+            let isCurrentlyTransparent = (mesh.userData.opaqueMaterials !== undefined && mesh.userData.opaqueMaterials !== null);
+            if (transparent && !isCurrentlyTransparent) {
+                mesh.userData.opaqueMaterials = mesh.material;
+                if (Array.isArray (mesh.material)) {
+                    mesh.material = mesh.material.map (CreateTransparentMaterial);
+                } else {
+                    mesh.material = CreateTransparentMaterial (mesh.material);
+                }
+                mesh.layers.disable (OutlineDepthLayer);
+            } else if (!transparent && isCurrentlyTransparent) {
+                DisposeMaterials (mesh.material);
+                mesh.material = mesh.userData.opaqueMaterials;
+                mesh.userData.opaqueMaterials = null;
+                mesh.layers.enable (OutlineDepthLayer);
+            }
+        });
+        this.mainModel.UpdateSectionClipping ();
         this.Render ();
     }
 
