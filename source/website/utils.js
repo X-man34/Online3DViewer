@@ -364,3 +364,44 @@ export function AddToggle (parentElement, className)
         }
     };
 }
+
+export function AddCopyableTextInput (parentDiv, getText)
+{
+    let copyText = Loc ('Copy');
+    let copiedText = Loc ('Copied');
+    let container = AddDiv (parentDiv, 'ov_dialog_copyable_input');
+    let input = AddDomElement (container, 'input', null);
+    input.setAttribute ('type', 'text');
+    input.readOnly = true;
+    let button = AddDiv (container, 'ov_button outline ov_dialog_copyable_input_button', copyText);
+    button.addEventListener ('click', () => {
+        CopyToClipboard (getText ());
+        button.innerHTML = copiedText;
+        setTimeout (() => {
+            button.innerHTML = copyText;
+        }, 2000);
+    });
+    return input;
+}
+
+export function AddCopyButton (parentElement, className, text, getText)
+{
+    let button = AddDomElement (parentElement, 'button', 'ov_account_button ' + className, text);
+    button.setAttribute ('type', 'button');
+    button.addEventListener ('click', () => {
+        CopyToClipboard (getText ());
+        button.textContent = Loc ('Copied');
+        setTimeout (() => {
+            button.textContent = text;
+        }, 2000);
+    });
+    return button;
+}
+
+// Use this instead of AddDiv for texts coming from users, because AddDiv interprets html.
+export function AddTextDiv (parentElement, className, text)
+{
+    let div = AddDiv (parentElement, className);
+    div.textContent = text;
+    return div;
+}

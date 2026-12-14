@@ -1,0 +1,360 @@
+button.ov_account_button, a.ov_account_button
+{
+	color: var(--ov_button_text_color);
+	background: var(--ov_button_color);
+	font-family: inherit;
+	font-size: 16px;
+	padding: 4px 12px;
+	border: 1px solid var(--ov_button_color);
+	border-radius: 5px;
+	cursor: pointer;
+	flex: none;
+}
+
+button.ov_account_button.outline, a.ov_account_button.outline
+{
+	color: var(--ov_outline_button_text_color);
+	background: transparent;
+	border: 1px solid var(--ov_outline_button_color);
+}
+
+button.ov_account_button:disabled
+{
+	opacity: 0.5;
+	cursor: default;
+}
+
+button.ov_account_button:focus-visible, a.ov_account_button:focus-visible
+{
+	outline: 2px solid var(--ov_foreground_color);
+	outline-offset: 1px;
+}
+
+input.ov_account_input
+{
+	color: var(--ov_dialog_foreground_color);
+	background: var(--ov_dialog_background_color);
+	width: 100%;
+	padding: 5px;
+	border: 1px solid var(--ov_border_color);
+	border-radius: 5px;
+	box-sizing: border-box;
+}
+
+form.ov_account_form
+{
+	display: flex;
+	gap: 10px;
+	margin: 10px 0px;
+}
+
+div.ov_account_form_inputs
+{
+	flex: 1;
+	min-width: 0px;
+}
+
+div.ov_account_google
+{
+	min-height: 44px;
+	color-scheme: light;
+}
+
+div.ov_account_link
+{
+	color: var(--ov_outline_button_text_color);
+	margin-top: 10px;
+	cursor: pointer;
+}
+
+div.ov_account_error
+{
+	color: #d32f2f;
+	font-weight: bold;
+}
+
+div.ov_share_people
+{
+	max-height: 180px;
+	overflow: auto;
+}
+
+div.ov_share_person
+{
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 0px;
+}
+
+div.ov_share_person_email
+{
+	flex: 1;
+	min-width: 0px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+div.ov_share_link
+{
+	margin-top: 10px;
+}
+
+div.header_account, div.header_account_user
+{
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+div.header_account
+{
+	padding: 6px 5px;
+	float: right;
+}
+
+button.header_copy_link
+{
+	width: 95px;
+	padding: 4px 0px;
+}
+
+div.title_right div.header_account a.ov_account_button
+{
+	color: var(--ov_outline_button_text_color);
+	padding: 4px 12px;
+	float: none;
+}
+
+div.model_library div.model_library_subtitle
+{
+	font-size: 17px;
+	font-weight: bold;
+	margin: 20px 0px 10px 0px;
+}
+
+div.admin
+{
+	height: 100%;
+	overflow: auto;
+}
+
+div.admin_page
+{
+	max-width: 800px;
+	margin: 0px auto;
+	padding: 20px;
+}
+
+div.admin_header
+{
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	margin-bottom: 20px;
+}
+
+div.admin_header h1
+{
+	font-size: 25px;
+	margin: 0px;
+}
+
+.admin_section
+{
+	margin-bottom: 20px;
+}
+
+form.admin_upload
+{
+	padding: 15px;
+	border: 1px solid var(--ov_border_color);
+	border-radius: 5px;
+}
+
+form.admin_upload input[type=file]
+{
+	max-width: 100%;
+}
+
+div.admin_title
+{
+	font-size: 19px;
+	font-weight: bold;
+	margin-bottom: 10px;
+}
+
+div.admin_hint
+{
+	font-size: 14px;
+	margin: 5px 0px;
+	overflow-wrap: anywhere;
+}
+
+div.admin_upload_row
+{
+	display: flex;
+	gap: 10px;
+	margin-top: 10px;
+}
+
+div.admin select.ov_select
+{
+	padding-right: 30px;
+}
+
+progress.admin_progress
+{
+	width: 100%;
+	margin-top: 10px;
+	accent-color: var(--ov_button_color);
+}
+
+details.admin_models
+{
+	padding: 12px 15px;
+	margin-bottom: 20px;
+	border: 1px solid var(--ov_border_color);
+	border-radius: 5px;
+}
+
+details.admin_models.drop_target
+{
+	border-color: var(--ov_button_color);
+	box-shadow: inset 0px 0px 0px 1px var(--ov_button_color);
+}
+
+summary.admin_models_title
+{
+	font-size: 19px;
+	font-weight: bold;
+	cursor: pointer;
+}
+
+div.admin_models_empty
+{
+	padding: 15px 0px 5px 0px;
+}
+
+div.admin_model[draggable=true]
+{
+	cursor: grab;
+}
+
+@keyframes admin_model_moved_kf
+{
+	from { background: var(--ov_hover_color); }
+	to { background: transparent; }
+}
+
+div.admin_model.moved
+{
+	animation: admin_model_moved_kf 1.5s ease-out;
+}
+
+div.admin_model
+{
+	display: flex;
+	align-items: center;
+	gap: 15px;
+	padding: 10px 0px;
+	border-top: 1px solid var(--ov_border_color);
+}
+
+div.admin_model_info
+{
+	flex: 1;
+	min-width: 0px;
+}
+
+.admin_model_name
+{
+	font-weight: bold;
+	overflow-wrap: anywhere;
+}
+
+button.admin_icon_button
+{
+	color: var(--ov_icon_color);
+	background: transparent;
+	padding: 5px;
+	border: 1px solid transparent;
+}
+
+button.admin_icon_button svg
+{
+	width: 20px;
+	height: 20px;
+	display: block;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+div.admin_model_title
+{
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+button.admin_share_button
+{
+	width: 80px;
+	padding: 4px 0px;
+}
+
+div.admin_model_buttons
+{
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+@media (hover)
+{
+
+button.ov_account_button:hover:enabled
+{
+	background: var(--ov_button_hover_color);
+}
+
+a.ov_account_button.outline:hover, button.ov_account_button.outline:hover:enabled, button.admin_icon_button:hover:enabled
+{
+	background: var(--ov_outline_button_hover_color);
+}
+
+a.ov_account_button:hover
+{
+	text-decoration: none;
+}
+
+div.ov_account_link:hover
+{
+	text-decoration: underline;
+}
+
+}
+
+@media (max-width: 600px)
+{
+
+div.admin_model
+{
+	display: block;
+}
+
+div.admin_model_buttons
+{
+	margin-top: 8px;
+}
+
+div.admin_upload_row
+{
+	flex-wrap: wrap;
+}
+
+}

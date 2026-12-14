@@ -5,7 +5,8 @@ import { NavigationMode, ProjectionMode } from '../engine/viewer/camera.js';
 import { RGBColor } from '../engine/model/color.js';
 import { Viewer } from '../engine/viewer/viewer.js';
 import { AddDiv, AddDomElement, ShowDomElement, SetDomElementOuterHeight, CreateDomElement, GetDomElementOuterWidth, ClearDomElement } from '../engine/viewer/domutils.js';
-import { CalculatePopupPositionToScreen, ShowListPopup } from './dialogs.js';
+import { CallApi, GetModelLink } from './apiclient.js';
+import { CalculatePopupPositionToScreen, ShowListPopup, ShowMessageDialog } from './dialogs.js';
 import { HandleEvent } from './eventhandler.js';
 import { HashHandler } from './hashhandler.js';
 import { Navigator, Selection, SelectionType } from './navigator.js';
@@ -17,9 +18,11 @@ import { ThreeModelLoaderUI } from './threemodelloaderui.js';
 import { Toolbar } from './toolbar.js';
 import { DownloadModel, ShowExportDialog } from './exportdialog.js';
 import { ShowSnapshotDialog } from './snapshotdialog.js';
-import { AddSvgIconElement, GetFilesFromDataTransfer, InstallTooltip, IsSmallWidth } from './utils.js';
+import { AddCopyButton, AddSvgIconElement, AddTextDiv, GetFilesFromDataTransfer, InstallTooltip, IsSmallWidth } from './utils.js';
 import { ShowOpenUrlDialog } from './openurldialog.js';
 import { ShowSharingDialog } from './sharingdialog.js';
+import { ShowModelLinkDialog, ShowModelShareDialog } from './modelsharedialog.js';
+import { ShowSignInDialog } from './signindialog.js';
 import { GetDefaultMaterials, ReplaceDefaultMaterialsColor } from '../engine/model/modelutils.js';
 import { Direction } from '../engine/geometry/geometry.js';
 import { CookieGetBoolVal, CookieSetBoolVal } from './cookiehandler.js';
@@ -30,7 +33,7 @@ import { EnumeratePlugins, PluginType } from './pluginregistry.js';
 import { EnvironmentSettings } from '../engine/viewer/shadingmodel.js';
 import { SectionSettings } from '../engine/viewer/sectionmodel.js';
 import { IntersectionMode } from '../engine/viewer/viewermodel.js';
-import { Loc } from '../engine/core/localization.js';
+import { Loc, FLoc } from '../engine/core/localization.js';
 
 import * as THREE from 'three';
 
@@ -290,6 +293,11 @@ export class Website
         this.uiState = WebsiteUIState.Undefined;
         this.layouter = new WebsiteLayouter (this.parameters, this.navigator, this.sidebar, this.viewer, this.measureTool);
         this.model = null;
+        this.account = null;
+        this.accountPromise = null;
+        this.accountDiv = null;
+        this.copyLinkButton = null;
+        this.libraryModel = null;
     }
 
     Load ()
@@ -314,7 +322,8 @@ export class Website
         this.InitSidebar ();
         this.InitNavigator ();
         this.InitCookieConsent ();
-        this.InitModelLibrary ();
+        this.InitAccount ();
+        this.UpdateModelLibrary ();
 
         this.viewer.SetMouseClickHandler (this.OnModelClicked.bind (this));
         this.viewer.SetMouseMoveHandler (this.OnModelMouseMoved.bind (this));
@@ -383,6 +392,7 @@ export class Website
         CloseAllDialogs ();
 
         this.model = null;
+        this.SetLibraryModel (null);
         this.viewer.Clear ();
 
         this.parameters.fileNameDiv.innerHTML = '';
@@ -546,12 +556,14 @@ export class Website
     LoadModelFromQueryParameters ()
     {
         let queryParams = new URLSearchParams (window.location.search);
-        if (!queryParams.has ('model')) {
-            return false;
+        let shareToken = queryParams.get ('share');
+        if (shareToken) {
+            this.LoadLibraryModel ('share/' + encodeURIComponent (shareToken), 'share');
+            return true;
         }
 
         let modelParam = queryParams.get ('model');
-        if (modelParam === null || modelParam.length === 0) {
+        if (!modelParam) {
             return false;
         }
 
@@ -563,117 +575,182 @@ export class Website
             HandleEvent ('model_load_started', 'query');
             this.LoadModelFromUrlList (urls, importSettings);
         } else {
-            this.LoadModelFromShortName (modelParam);
+            this.LoadLibraryModelBySlug (modelParam, 'query');
         }
         return true;
     }
 
-    GetBucketBaseUrl ()
+    LoadLibraryModelBySlug (slug, source)
     {
-        return (typeof BUCKET_BASE_URL !== 'undefined') ? BUCKET_BASE_URL : '';
+        this.LoadLibraryModel ('models/' + encodeURIComponent (slug) + '/open', source);
     }
 
-    LoadModelFromShortName (shortName)
+    async LoadLibraryModel (apiPath, source)
     {
-        const bucketBaseUrl = this.GetBucketBaseUrl ();
-        if (!bucketBaseUrl) {
+        let result = null;
+        try {
+            result = await CallApi ('GET', apiPath);
+        } catch (error) {
+            await this.ShowLibraryModelError (error, () => {
+                this.LoadLibraryModel (apiPath, source);
+            });
             return;
         }
-        fetch (bucketBaseUrl + '/index.json').then ((response) => {
-            if (!response.ok) {
-                return null;
-            }
-            return response.json ();
-        }).then ((index) => {
-            if (!index || !index.models) {
-                return;
-            }
-            let entry = index.models.find ((m) => m.name === shortName);
-            if (!entry) {
-                return;
-            }
-            this.LoadModelFromBucketEntry (bucketBaseUrl, entry, 'query');
-        }).catch (() => {});
-    }
 
-    LoadModelFromBucketEntry (bucketBaseUrl, entry, source)
-    {
-        if (!entry || !entry.file) {
-            return;
-        }
-        let urls = [bucketBaseUrl + '/' + entry.file];
         let importSettings = new ImportSettings ();
         importSettings.defaultLineColor = this.settings.defaultLineColor;
         importSettings.defaultColor = this.settings.defaultColor;
-        HandleEvent ('model_load_started', source || 'library');
-        this.LoadModelFromUrlList (urls, importSettings);
+        HandleEvent ('model_load_started', source);
+        this.LoadModelFromUrlList ([result.url], importSettings, result.model);
     }
 
-    InitModelLibrary ()
+    async ShowLibraryModelError (error, onRetry)
     {
-        const bucketBaseUrl = this.GetBucketBaseUrl ();
-        if (!bucketBaseUrl) {
-            this.HideModelLibrary ('BUCKET_BASE_URL is not defined (build without R2_BUCKET_BASE_URL).');
+        this.SetUIState (WebsiteUIState.Intro);
+
+        // A private model opened by its name looks like a missing one until signing in.
+        let canSignInHelp = [401, 403, 404].includes (error.status);
+        let account = canSignInHelp ? await this.accountPromise : null;
+        if (account === null || (error.status === 404 && account.user !== null)) {
+            let message = error.status === 404 ? Loc ('This model doesn\'t exist, or you don\'t have access to it.') : error.message;
+            ShowMessageDialog (Loc ('Can\'t open the model'), message, null);
             return;
         }
-        let indexUrl = bucketBaseUrl + '/index.json';
-        fetch (indexUrl).then ((response) => {
-            if (!response.ok) {
-                return Promise.reject (new Error ('index.json responded with HTTP ' + response.status));
+
+        let message = Loc ('Sign in to open this model.');
+        if (error.status === 403 && account.user !== null) {
+            message = FLoc ('You\'re signed in as {0}, and this model isn\'t shared with that address. Ask the owner for access, or sign in with another account.', account.user.email);
+        } else if (error.status === 404) {
+            message = Loc ('This model is private or doesn\'t exist. If it\'s shared with you, sign in to open it.');
+        }
+        this.ShowSignIn (message, onRetry);
+    }
+
+    InitAccount ()
+    {
+        let containerDiv = AddDiv (this.parameters.headerButtonsDiv, 'header_account');
+        this.copyLinkButton = AddCopyButton (containerDiv, 'header_copy_link', Loc ('Copy link'), () => {
+            return GetModelLink (this.libraryModel);
+        });
+        this.accountDiv = AddDiv (containerDiv, 'header_account_user');
+        this.SetLibraryModel (null);
+        this.UpdateAccount ();
+    }
+
+    // The library model is null when the opened model is not from the library.
+    SetLibraryModel (libraryModel)
+    {
+        this.libraryModel = libraryModel;
+        ShowDomElement (this.copyLinkButton, libraryModel !== null);
+        this.layouter.Resize ();
+    }
+
+    UpdateAccount ()
+    {
+        // The account is null when the website runs without the server.
+        this.accountPromise = CallApi ('GET', 'me').catch (() => null).then ((account) => {
+            this.account = account;
+            this.FillAccount ();
+            return account;
+        });
+        return this.accountPromise;
+    }
+
+    FillAccount ()
+    {
+        function AddButton (parentDiv, text, onClick)
+        {
+            let button = AddDomElement (parentDiv, 'button', 'ov_account_button outline', text);
+            button.addEventListener ('click', onClick);
+        }
+
+        ClearDomElement (this.accountDiv);
+        if (this.account !== null) {
+            let user = this.account.user;
+            if (user === null) {
+                AddButton (this.accountDiv, Loc ('Sign in'), () => {
+                    this.ShowSignIn (null, () => {});
+                });
+            } else {
+                AddTextDiv (this.accountDiv, 'only_full_width', user.email);
+                if (user.isAdmin) {
+                    AddDomElement (this.accountDiv, 'a', 'ov_account_button outline', Loc ('Manage models')).href = 'admin.html';
+                }
+                AddButton (this.accountDiv, Loc ('Sign out'), () => {
+                    CallApi ('POST', 'auth/logout').then (() => {
+                        window.location.reload ();
+                    }).catch ((error) => {
+                        ShowMessageDialog (Loc ('Sign out failed'), error.message, null);
+                    });
+                });
             }
-            return response.json ();
-        }).then ((index) => {
-            if (!index || !index.models) {
-                this.HideModelLibrary ('index.json has no "models" array.');
-                return;
-            }
-            this.FillModelLibrary (bucketBaseUrl, index.models);
+        }
+        this.layouter.Resize ();
+    }
+
+    ShowSignIn (message, onSignedIn)
+    {
+        ShowSignInDialog (this.account, message, async () => {
+            await this.UpdateAccount ();
+            this.UpdateModelLibrary ();
+            onSignedIn ();
+        });
+    }
+
+    UpdateModelLibrary ()
+    {
+        CallApi ('GET', 'models').then ((library) => {
+            this.FillModelLibrary (library.publicModels, library.privateModels);
         }).catch ((error) => {
-            this.HideModelLibrary ('could not fetch ' + indexUrl + ' (likely CORS or network): ' + error.message);
+            console.warn ('[ModelLibrary] panel hidden: ' + error.message);
+            this.FillModelLibrary ([], []);
         });
     }
 
-    HideModelLibrary (reason)
+    FillModelLibrary (publicModels, privateModels)
     {
-        if (reason) {
-            console.warn ('[ModelLibrary] panel hidden — ' + reason);
-        }
-        ShowDomElement (this.parameters.modelLibraryDiv, false);
-        this.parameters.introDiv.classList.remove ('has_model_library');
-    }
-
-    FillModelLibrary (bucketBaseUrl, models)
-    {
-        const supportedExtensions = new Set ([
-            '3dm', '3ds', '3mf', 'amf', 'bim', 'brep', 'dae', 'fbx', 'fcstd',
-            'gltf', 'glb', 'ifc', 'igs', 'iges', 'stp', 'step', 'stl', 'obj',
-            'off', 'ply', 'wrl'
-        ]);
-        let loadableModels = models.filter ((model) => {
-            if (!model || !model.file) {
-                return false;
-            }
-            return supportedExtensions.has (GetFileExtension (model.file));
-        });
-
         let listDiv = this.parameters.modelLibraryListDiv;
+        let addModels = (models) => {
+            for (let model of models) {
+                let itemDiv = AddTextDiv (listDiv, 'model_library_item', model.displayName);
+                itemDiv.setAttribute ('title', model.displayName);
+                itemDiv.addEventListener ('click', () => {
+                    this.LoadLibraryModelBySlug (model.slug, 'library');
+                });
+            }
+        };
+
         ClearDomElement (listDiv);
-        if (loadableModels.length === 0) {
-            this.HideModelLibrary ('index.json has ' + models.length + ' entries but none have a supported 3D extension.');
+        addModels (publicModels);
+        if (privateModels.length > 0) {
+            let isAdmin = this.account !== null && this.account.user !== null && this.account.user.isAdmin;
+            AddDiv (listDiv, 'model_library_subtitle', isAdmin ? Loc ('Private') : Loc ('Shared with me'));
+            addModels (privateModels);
+        }
+
+        let hasModels = publicModels.length > 0 || privateModels.length > 0;
+        ShowDomElement (this.parameters.modelLibraryDiv, hasModels);
+        this.parameters.introDiv.classList.toggle ('has_model_library', hasModels);
+    }
+
+    ShowSharing ()
+    {
+        if (this.libraryModel === null) {
+            let importer = this.modelLoaderUI.GetImporter ();
+            ShowSharingDialog (importer.GetFileList (), this.settings, this.viewer);
             return;
         }
-        console.log ('[ModelLibrary] showing ' + loadableModels.length + ' of ' + models.length + ' entries.');
-
-        for (let model of loadableModels) {
-            let displayName = model.displayName || model.name || model.file;
-            let itemDiv = AddDiv (listDiv, 'model_library_item', displayName);
-            itemDiv.setAttribute ('title', displayName);
-            itemDiv.addEventListener ('click', () => {
-                this.LoadModelFromBucketEntry (bucketBaseUrl, model, 'library');
-            });
+        // Only the owner gets the id of the model.
+        if (this.libraryModel.id === undefined) {
+            ShowModelLinkDialog (this.libraryModel);
+            return;
         }
-        ShowDomElement (this.parameters.modelLibraryDiv, true);
-        this.parameters.introDiv.classList.add ('has_model_library');
+        ShowModelShareDialog (this.libraryModel, (newModel) => {
+            if (this.libraryModel !== null && this.libraryModel.id === newModel.id) {
+                this.libraryModel = newModel;
+            }
+            this.UpdateModelLibrary ();
+        });
     }
 
     GetModelUrlFromQueryParameter (modelUrl)
@@ -741,10 +818,10 @@ export class Website
         });
     }
 
-    LoadModelFromUrlList (urls, settings)
+    LoadModelFromUrlList (urls, settings, libraryModel = null)
     {
         let inputFiles = InputFilesFromUrls (urls);
-        this.LoadModelFromInputFiles (inputFiles, settings);
+        this.LoadModelFromInputFiles (inputFiles, settings, libraryModel);
         this.ClearHashIfNotOnlyUrlList ();
     }
 
@@ -758,7 +835,7 @@ export class Website
         this.ClearHashIfNotOnlyUrlList ();
     }
 
-    LoadModelFromInputFiles (files, settings)
+    LoadModelFromInputFiles (files, settings, libraryModel = null)
     {
         this.modelLoaderUI.LoadModel (files, settings, {
             onStart : () =>
@@ -770,6 +847,7 @@ export class Website
             {
                 this.SetUIState (WebsiteUIState.Model);
                 this.OnModelLoaded (importResult, threeObject);
+                this.SetLibraryModel (libraryModel);
                 let importedExtension = GetFileExtension (importResult.mainFile);
                 HandleEvent ('model_loaded', importedExtension);
             },
@@ -1047,7 +1125,6 @@ export class Website
             }
         }
 
-        let importer = this.modelLoaderUI.GetImporter ();
         let navigationModeIndex = (this.cameraSettings.navigationMode === NavigationMode.FixedUpVector ? 0 : 1);
         let projectionModeIndex = (this.cameraSettings.projectionMode === ProjectionMode.Perspective ? 0 : 1);
 
@@ -1137,7 +1214,7 @@ export class Website
             });
         });
         AddButton (this.toolbar, 'share', Loc ('Share'), ['only_full_width', 'only_on_model'], () => {
-            ShowSharingDialog (importer.GetFileList (), this.settings, this.viewer);
+            this.ShowSharing ();
         });
         AddSeparator (this.toolbar, ['only_full_width', 'only_on_model']);
         AddButton (this.toolbar, 'snapshot', Loc ('Create snapshot'), ['only_full_width', 'only_on_model'], () => {
@@ -1379,7 +1456,7 @@ export class Website
             return;
         }
 
-        let text = Loc ('This website uses cookies to offer you better user experience. See the details at the <a target="_blank" href="info/cookies.html">Cookies Policy</a> page.');
+        let text = Loc ('This website uses cookies to offer you better user experience. See the details at the <a target="_blank" href="info/privacy.html">Privacy Policy</a> page.');
         let popupDiv = AddDiv (document.body, 'ov_bottom_floating_panel');
         AddDiv (popupDiv, 'ov_floating_panel_text', text);
         let acceptButton = AddDiv (popupDiv, 'ov_button ov_floating_panel_button', Loc ('Accept'));

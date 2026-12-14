@@ -30,6 +30,7 @@ import property_test from './tests/property_test.js';
 import parameterlist_test from './tests/parameterlist_test.js';
 import sectionmodel_test from './tests/sectionmodel_test.js';
 import viewermodel_test from './tests/viewermodel_test.js';
+import server_test from './tests/server_test.js';
 
 process.chdir (path.resolve ());
 SetGlobals ();
@@ -62,3 +63,4 @@ property_test ();
 parameterlist_test ();
 sectionmodel_test ();
 viewermodel_test ();
+server_test ();

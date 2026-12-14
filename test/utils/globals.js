@@ -1,8 +1,14 @@
 import * as path from 'path';
+import { webcrypto } from 'crypto';
 import { GetArrayBufferFileContent, GetTextFileContent } from './testutils.js';
 
 export function SetGlobals ()
 {
+    if (global.crypto === undefined) {
+        // Not available by default in Node.js 18.
+        global.crypto = webcrypto;
+    }
+
     global.atob = function (base64String) {
         return Buffer.from (base64String, 'base64').toString('binary');
     };

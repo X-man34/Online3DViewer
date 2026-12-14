@@ -2,6 +2,16 @@
   command = "npm run build_netlify"
   publish = "."
 
+[functions]
+  directory = "netlify/functions"
+
+# Sharing links contain a secret, so other sites must not get the full address.
+# Google sign-in needs the origin, so this can't be "no-referrer".
+[[headers]]
+  for = "/website/*"
+  [headers.values]
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
 [[redirects]]
   from = "/"
   to = "/website/"

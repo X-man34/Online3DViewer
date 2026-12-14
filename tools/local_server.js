@@ -1,12 +1,20 @@
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
+import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
+import { CreateApiHandler } from '../netlify/lib/api.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const port = parseInt(process.env.PORT || '8081', 10);
+
+const envFilePath = path.join(rootDir, '.env');
+if (fs.existsSync(envFilePath)) {
+    process.loadEnvFile(envFilePath);
+}
+const apiHandler = CreateApiHandler(process.env);
 
 const mimeTypes = new Map([
     ['.html', 'text/html; charset=utf-8'],
@@ -37,8 +45,25 @@ function GetContentType(filePath) {
 }
 
 
+async function ServeApi(request, requestUrl, response) {
+    let hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+    let apiResponse = await apiHandler(new Request(requestUrl, {
+        method: request.method,
+        headers: Object.entries(request.headers).map(([name, value]) => [name, String(value)]),
+        body: hasBody ? Readable.toWeb(request) : undefined,
+        duplex: 'half'
+    }));
+    response.writeHead(apiResponse.status, Object.fromEntries(apiResponse.headers));
+    response.end(await apiResponse.text());
+}
 
 function ServeFile(request, response, filePath) {
+    // Secrets are stored in .env, and the repository in .git.
+    if (filePath.split(/[\\/]/).some((part) => part.startsWith('.'))) {
+        SendText(response, 403, 'Forbidden');
+        return;
+    }
+
     fs.stat(filePath, (statError, stat) => {
         if (statError !== null || !stat.isFile()) {
             SendText(response, 404, 'Not found');
@@ -87,6 +112,14 @@ function ServeLocalModel(request, requestUrl, response) {
 
 const server = http.createServer((request, response) => {
     let requestUrl = new URL(request.url, `http://${request.headers.host}`);
+    if (requestUrl.pathname.startsWith('/api/')) {
+        ServeApi(request, requestUrl, response).catch((error) => {
+            console.error(error);
+            SendText(response, 500, 'Internal server error');
+        });
+        return;
+    }
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
         SendText(response, 405, 'Method not allowed');
         return;
@@ -101,5 +134,5 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-    console.log(`Online3DViewer local server running at http://127.0.0.1:${port}/website/`);
+    console.log(`Online3DViewer local server running at http://localhost:${port}/website/`);
 });

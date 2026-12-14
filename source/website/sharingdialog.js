@@ -1,10 +1,10 @@
 import { FileSource } from '../engine/io/fileutils.js';
-import { AddDiv, AddDomElement } from '../engine/viewer/domutils.js';
+import { AddDiv } from '../engine/viewer/domutils.js';
 import { AddCheckbox } from '../website/utils.js';
 import { CreateUrlBuilder } from '../engine/parameters/parameterlist.js';
 import { ShowMessageDialog } from './dialogs.js';
 import { ButtonDialog } from './dialog.js';
-import { CopyToClipboard } from './utils.js';
+import { AddCopyableTextInput } from './utils.js';
 import { HandleEvent } from './eventhandler.js';
 import { Loc } from '../engine/core/localization.js';
 
@@ -16,25 +16,6 @@ export function ShowSharingDialog (fileList, settings, viewer)
         let checkbox = AddCheckbox (line, id, text, true, () => {
             onChange (checkbox.checked);
         });
-    }
-
-    function AddCopyableTextInput (parentDiv, getText)
-    {
-        let copyText = Loc ('Copy');
-        let copiedText = Loc ('Copied');
-        let container = AddDiv (parentDiv, 'ov_dialog_copyable_input');
-        let input = AddDomElement (container, 'input', null);
-        input.setAttribute ('type', 'text');
-        input.readOnly = true;
-        let button = AddDiv (container, 'ov_button outline ov_dialog_copyable_input_button', copyText);
-        button.addEventListener ('click', () => {
-            CopyToClipboard (getText ());
-            button.innerHTML = copiedText;
-            setTimeout (() => {
-                button.innerHTML = copyText;
-            }, 2000);
-        });
-        return input;
     }
 
     function AddSharingLinkTab (parentDiv, modelFiles)
