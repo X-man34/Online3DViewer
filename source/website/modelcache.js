@@ -4,8 +4,9 @@ import { ImporterFileList } from '../engine/import/importerfiles.js';
 const PersistentCacheName = 'ov-model-files-v1';
 const PersistentIndexKey = 'ov_model_cache_index';
 const MaxPersistentBytes = 2 * 1024 * 1024 * 1024;
-const MaxMemoryModelCount = 4;
-const MaxMemoryBytes = 1024 * 1024 * 1024;
+const MaxMemoryModelCount = 3;
+// Loaded models take more memory than their files, and a browser tab gets a few GB at most.
+const MaxMemoryBytes = 768 * 1024 * 1024;
 
 // Library files are opened through signed urls. The signature changes every time, but the path
 // names one version of the file: a replaced file gets a new path. So the url without its query
@@ -81,6 +82,79 @@ function GetFileListSize (fileList)
     return size;
 }
 
+// A copy of a loaded glTF scene to show in the viewer. The viewer changes what it shows (materials,
+// visibility, positions) and frees it when another model is opened, so the kept scene is never
+// shown itself. Geometry is shared, because the viewer doesn't change it; materials and the data
+// on each object are copied. Object3D.clone is not used for the data, because it copies it through
+// JSON, which loses the class of the mesh instance ids.
+export function CloneSceneForDisplay (source)
+{
+    function CloneMaterials (materials)
+    {
+        if (Array.isArray (materials)) {
+            return materials.map ((material) => material.clone ());
+        }
+        return materials.clone ();
+    }
+
+    function CloneObject (object)
+    {
+        let userData = object.userData;
+        object.userData = {};
+        let copy = object.clone (false);
+        object.userData = userData;
+        copy.userData = Object.assign ({}, userData);
+        if (copy.isMesh || copy.isLineSegments || copy.isLine || copy.isPoints) {
+            copy.material = CloneMaterials (object.material);
+            copy.userData.keepGpuResources = true;
+            if (copy.userData.threeMaterials !== undefined) {
+                copy.userData.threeMaterials = null;
+            }
+        }
+        for (let child of object.children) {
+            copy.add (CloneObject (child));
+        }
+        return copy;
+    }
+
+    return CloneObject (source);
+}
+
+// The memory a scene's geometry takes. Compressed files can be many times bigger once loaded,
+// so the cache counts this, and not the file size.
+export function GetSceneGeometrySize (scene)
+{
+    let geometries = new Set ();
+    scene.traverse ((obj) => {
+        if (obj.geometry !== undefined && obj.geometry !== null) {
+            geometries.add (obj.geometry);
+        }
+    });
+    let size = 0;
+    for (let geometry of geometries) {
+        for (let attribute of Object.values (geometry.attributes)) {
+            size += attribute.array.byteLength;
+        }
+        if (geometry.index !== null) {
+            size += geometry.index.array.byteLength;
+        }
+    }
+    return size;
+}
+
+// Frees the GPU buffers of a kept scene when it is dropped from the cache. Its copies kept them.
+function DisposeKeptScene (scene)
+{
+    if (scene === null || scene === undefined) {
+        return;
+    }
+    scene.traverse ((obj) => {
+        if (obj.geometry !== undefined && obj.geometry !== null) {
+            obj.geometry.dispose ();
+        }
+    });
+}
+
 // Opened models, kept in memory for this visit. Showing one again skips the download and the
 // import, which is the slow part for CAD files. The model is turned into meshes again each time.
 export class OpenedModelCache
@@ -99,9 +173,21 @@ export class OpenedModelCache
         this.entries.delete (key);
         this.entries.set (key, entry);
         return {
-            fileList : CopyFileList (entry.fileList),
-            importResult : entry.importResult
+            fileList : entry.fileList !== null ? CopyFileList (entry.fileList) : null,
+            importResult : entry.importResult,
+            scene : entry.scene
         };
+    }
+
+    // For a glTF model, fileList is null and scene is the untouched scene; size is the file size.
+    PutGltf (key, importResult, scene, size)
+    {
+        this.PutEntry (key, {
+            fileList : null,
+            importResult : importResult,
+            scene : scene,
+            size : size
+        });
     }
 
     Put (key, fileList, importResult)
@@ -109,31 +195,44 @@ export class OpenedModelCache
         if (key === null) {
             return;
         }
-        let size = GetFileListSize (fileList);
+        this.PutEntry (key, {
+            fileList : CopyFileList (fileList),
+            importResult : importResult,
+            scene : null,
+            size : GetFileListSize (fileList)
+        });
+    }
+
+    PutEntry (key, entry)
+    {
+        if (key === null) {
+            return;
+        }
+        let size = entry.size;
         if (size > MaxMemoryBytes) {
             return;
         }
         this.entries.delete (key);
-        this.entries.set (key, {
-            fileList : CopyFileList (fileList),
-            importResult : importResult,
-            size : size
-        });
+        this.entries.set (key, entry);
         let totalSize = 0;
-        for (let entry of this.entries.values ()) {
-            totalSize += entry.size;
+        for (let current of this.entries.values ()) {
+            totalSize += current.size;
         }
-        for (let [oldKey, entry] of this.entries) {
+        for (let [oldKey, oldEntry] of this.entries) {
             if (this.entries.size <= MaxMemoryModelCount && totalSize <= MaxMemoryBytes) {
                 break;
             }
             this.entries.delete (oldKey);
-            totalSize -= entry.size;
+            totalSize -= oldEntry.size;
+            DisposeKeptScene (oldEntry.scene);
         }
     }
 
     Clear ()
     {
+        for (let entry of this.entries.values ()) {
+            DisposeKeptScene (entry.scene);
+        }
         this.entries.clear ();
     }
 }

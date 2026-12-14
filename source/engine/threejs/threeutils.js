@@ -261,15 +261,20 @@ export function DisposeThreeObjects (mainObject)
 
     mainObject.traverse ((obj) => {
         if (obj.isMesh || obj.isLineSegments) {
-            if (Array.isArray (obj.material)) {
-                for (let material of obj.material) {
-                    material.dispose ();
+            // Objects marked with keepGpuResources share their geometry with a copy that is kept
+            // to show again, so their GPU buffers and shaders are kept for that time.
+            let keepGpuResources = (obj.userData !== null && obj.userData.keepGpuResources === true);
+            if (!keepGpuResources) {
+                if (Array.isArray (obj.material)) {
+                    for (let material of obj.material) {
+                        material.dispose ();
+                    }
+                } else {
+                    obj.material.dispose ();
                 }
-            } else {
-                obj.material.dispose ();
+                obj.geometry.dispose ();
             }
             obj.userData = null;
-            obj.geometry.dispose ();
         }
     });
 }

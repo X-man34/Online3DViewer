@@ -18,7 +18,7 @@ import { Sidebar } from './sidebar.js';
 import { CreateDefaultSectionSettings, SectionViewPanel } from './sectionviewpanel.js';
 import { ThemeHandler } from './themehandler.js';
 import { ThreeModelLoaderUI } from './threemodelloaderui.js';
-import { DownloadedFileCache, GetFileListKey, GetVersionedUrlKey, OpenedModelCache } from './modelcache.js';
+import { CloneSceneForDisplay, DownloadedFileCache, GetFileListKey, GetSceneGeometrySize, GetVersionedUrlKey, OpenedModelCache } from './modelcache.js';
 import { IsGltfInputFiles } from '../engine/threejs/gltfloader.js';
 import { FileSource } from '../engine/io/fileutils.js';
 import { Toolbar } from './toolbar.js';
@@ -1080,14 +1080,18 @@ export class Website
         }
         let isGltf = IsGltfInputFiles (files);
         let callbacks = this.CreateModelLoadCallbacks (files, settings, libraryModel, isGltf, new Set ());
-        if (!isGltf) {
-            let opened = this.openedModelCache.Get (GetFileListKey (files));
-            if (opened !== null) {
-                callbacks.isFromMemory = true;
-                ReplaceDefaultMaterialsColor (opened.importResult.model, settings.defaultColor, settings.defaultLineColor);
-                this.modelLoaderUI.LoadImportResult (opened.fileList, opened.importResult, callbacks);
-                return;
-            }
+        let opened = this.openedModelCache.Get (GetFileListKey (files));
+        if (opened !== null && opened.scene !== null) {
+            // A glTF model is shown from a copy of its kept scene, without parsing the file.
+            callbacks.isFromMemory = true;
+            callbacks.onStart ();
+            callbacks.onFinish (opened.importResult, CloneSceneForDisplay (opened.scene), false);
+            return;
+        } else if (opened !== null) {
+            callbacks.isFromMemory = true;
+            ReplaceDefaultMaterialsColor (opened.importResult.model, settings.defaultColor, settings.defaultLineColor);
+            this.modelLoaderUI.LoadImportResult (opened.fileList, opened.importResult, callbacks);
+            return;
         }
         if (!skipDownloadedFileCache && this.downloadedFileCache.IsAvailable () && files.some ((file) => file.source === FileSource.Url)) {
             this.SetUIState (WebsiteUIState.Loading);
@@ -1102,11 +1106,16 @@ export class Website
     }
 
     // Keeps what was loaded, for the next time the same model is opened.
-    StoreLoadedModel (inputFiles, importResult, isGltf, mainFileWasSelected, keysFromDisk)
+    StoreLoadedModel (inputFiles, importResult, gltfScene, mainFileWasSelected, keysFromDisk)
     {
+        let isGltf = (gltfScene !== null);
         let importer = this.modelLoaderUI.GetImporter ();
         let files = isGltf ? inputFiles : importer.GetFileList ().GetFiles ();
-        if (!isGltf && !mainFileWasSelected) {
+        if (isGltf) {
+            let size = GetSceneGeometrySize (gltfScene);
+            console.info ('[ModelCache] Keeping ' + importResult.mainFile + ' in memory: ' + Math.round (size / (1024 * 1024)) + ' MB of geometry');
+            this.openedModelCache.PutGltf (GetFileListKey (inputFiles), importResult, gltfScene, size);
+        } else if (!mainFileWasSelected) {
             let fileList = importer.GetFileList ();
             this.openedModelCache.Put (GetFileListKey (fileList.GetFiles ()), fileList, importResult);
         }
@@ -1150,13 +1159,19 @@ export class Website
             },
             onFinish : (importResult, threeObject, mainFileWasSelected) =>
             {
+                // A new glTF scene is kept as it is, and a copy is shown, so it can be shown again.
+                let gltfScene = null;
+                if (isGltf && !callbacks.isFromMemory) {
+                    gltfScene = threeObject;
+                    threeObject = CloneSceneForDisplay (gltfScene);
+                }
                 this.SetUIState (WebsiteUIState.Model);
                 this.OnModelLoaded (importResult, threeObject);
                 this.SetLibraryModel (libraryModel);
                 let importedExtension = GetFileExtension (importResult.mainFile);
                 HandleEvent ('model_loaded', importedExtension);
                 if (!callbacks.isFromMemory) {
-                    this.StoreLoadedModel (files, importResult, isGltf, mainFileWasSelected, callbacks.keysFromDisk);
+                    this.StoreLoadedModel (files, importResult, gltfScene, mainFileWasSelected, callbacks.keysFromDisk);
                 }
             },
             onRender : () =>

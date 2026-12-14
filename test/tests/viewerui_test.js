@@ -128,12 +128,11 @@ describe ('Model Cache', function () {
         for (let i = 0; i < 6; i++) {
             cache.Put ('model' + i, new ImporterFileList (), { model : i });
         }
-        assert.strictEqual (cache.Get ('model0'), null);
-        assert.strictEqual (cache.Get ('model1'), null);
-        assert.strictEqual (cache.Get ('model2').importResult.model, 2);
+        assert.strictEqual (cache.Get ('model2'), null);
+        assert.strictEqual (cache.Get ('model3').importResult.model, 3);
         cache.Put ('model6', new ImporterFileList (), { model : 6 });
-        assert.notStrictEqual (cache.Get ('model2'), null);
-        assert.strictEqual (cache.Get ('model3'), null);
+        assert.notStrictEqual (cache.Get ('model3'), null);
+        assert.strictEqual (cache.Get ('model4'), null);
     });
 });
 
