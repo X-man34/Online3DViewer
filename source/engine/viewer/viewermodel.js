@@ -629,6 +629,21 @@ export class ViewerMainModel
         this.UpdateSectionCapModel ();
     }
 
+    // Sets many translations at once, so the model is updated only one time.
+    SetComponentTranslations (items)
+    {
+        for (let item of items) {
+            let key = this.GetComponentTranslationKey (item.meshInstanceId);
+            if (item.translation.lengthSq () < 1.0e-16) {
+                this.componentTranslations.delete (key);
+            } else {
+                this.componentTranslations.set (key, item.translation.clone ());
+            }
+        }
+        this.ApplyComponentTranslations ();
+        this.UpdateSectionCapModel ();
+    }
+
     ResetComponentTranslations ()
     {
         this.componentTranslations.clear ();

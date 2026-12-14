@@ -1,5 +1,5 @@
 import { NavigatorMeshesPanel } from './navigatormeshespanel.js';
-import { NavigatorItemRecurse } from './navigatoritems.js';
+import { NavigatorItemRecurse, NodeItem } from './navigatoritems.js';
 import { ViewHistory } from './viewhistory.js';
 
 export const SelectionMode =
@@ -7,6 +7,13 @@ export const SelectionMode =
     Replace : 0,
     Toggle : 1,
     Add : 2
+};
+
+// What a click on the model picks: the whole subassembly the part is in, or only the part.
+export const SelectionLevel =
+{
+    Subassembly : 1,
+    Part : 2
 };
 
 // Ctrl or Cmd toggles parts in the selection, Shift adds them, a plain click replaces it.
@@ -280,6 +287,101 @@ export class Navigator
         return meshIds;
     }
 
+    // The top assembly: the first group that has more than one item in it. Groups that only
+    // wrap one other group, like the file's root, are skipped.
+    GetTopAssemblyItem ()
+    {
+        let top = this.meshesPanel.rootItem;
+        if (top === null) {
+            return null;
+        }
+        for (;;) {
+            let children = top.GetChildren ();
+            if (children.length === 1 && children[0] instanceof NodeItem) {
+                top = children[0];
+            } else {
+                break;
+            }
+        }
+        return top;
+    }
+
+    // The subassembly a part belongs to, directly below the top assembly, or null when the part
+    // sits in the top assembly itself.
+    GetSubassemblyItem (meshInstanceId)
+    {
+        let meshItem = this.meshesPanel.GetMeshItem (meshInstanceId);
+        let top = this.GetTopAssemblyItem ();
+        if (meshItem === undefined || top === null) {
+            return null;
+        }
+        let item = meshItem;
+        while (item.parent !== null && item.parent !== top) {
+            item = item.parent;
+        }
+        if (item.parent !== top || !(item instanceof NodeItem)) {
+            return null;
+        }
+        return item;
+    }
+
+    // The meshes a click on a part picks at the given level.
+    GetMeshIdsForLevel (meshInstanceId, level)
+    {
+        if (level === SelectionLevel.Subassembly) {
+            let subassembly = this.GetSubassemblyItem (meshInstanceId);
+            if (subassembly !== null) {
+                return this.GetNodeMeshIds (subassembly.GetNodeId ());
+            }
+        }
+        return [meshInstanceId];
+    }
+
+    GetNameForLevel (meshInstanceId, level)
+    {
+        if (level === SelectionLevel.Subassembly) {
+            let subassembly = this.GetSubassemblyItem (meshInstanceId);
+            if (subassembly !== null) {
+                return subassembly.name;
+            }
+        }
+        let meshItem = this.meshesPanel.GetMeshItem (meshInstanceId);
+        return meshItem === undefined ? null : meshItem.name;
+    }
+
+    // A name for the current selection: the part's name, or the name of the group that holds
+    // exactly the selected parts. Returns null when there is no such name.
+    GetSelectionName ()
+    {
+        let meshIds = this.GetSelectedMeshIds ();
+        if (meshIds.length === 0) {
+            return null;
+        }
+        let meshItem = this.meshesPanel.GetMeshItem (meshIds[0]);
+        if (meshIds.length === 1) {
+            return meshItem.name;
+        }
+        let item = meshItem.parent;
+        while (item instanceof NodeItem && item.name !== null) {
+            let count = 0;
+            let allSelected = true;
+            item.EnumerateMeshItems ((child) => {
+                count += 1;
+                if (!this.IsMeshSelected (child.GetMeshInstanceId ())) {
+                    allSelected = false;
+                }
+            });
+            if (count === meshIds.length && allSelected) {
+                return item.name;
+            }
+            if (count > meshIds.length) {
+                break;
+            }
+            item = item.parent;
+        }
+        return null;
+    }
+
     // The meshes to draw with a highlight: the selection, or a mesh hovered in a list.
     IsMeshHighlighted (meshInstanceId)
     {
@@ -370,19 +472,8 @@ export class Navigator
 
     OnSelectionChanged ()
     {
-        this.UpdatePanels ();
         this.callbacks.onSelectionChanged ();
         this.callbacks.onMeshSelectionChanged ();
-    }
-
-    UpdatePanels ()
-    {
-        let meshInstanceId = null;
-        if (this.selectedMeshes.size === 1) {
-            meshInstanceId = this.GetSelectedMeshIds ()[0];
-        }
-        let usedByMaterials = this.callbacks.getMaterialsForMesh (meshInstanceId);
-        this.meshesPanel.UpdateMaterialList (usedByMaterials);
     }
 
     FitNodeToWindow (nodeId)

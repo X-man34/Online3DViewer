@@ -5,7 +5,7 @@ import { CalculateVolume, CalculateSurfaceArea } from '../engine/model/quantitie
 import { Property, PropertyToString, PropertyType } from '../engine/model/property.js';
 import { AddDiv, AddDomElement, ClearDomElement } from '../engine/viewer/domutils.js';
 import { SidebarPanel } from './sidebarpanel.js';
-import { CreateInlineColorCircle } from './utils.js';
+import { CreateInlineColorCircle, GetMaterialName } from './utils.js';
 import { GetFileName, IsUrl } from '../engine/io/fileutils.js';
 import { MaterialSource, MaterialType } from '../engine/model/material.js';
 import { RGBColorToHexString } from '../engine/model/color.js';
@@ -46,22 +46,13 @@ export class SidebarDetailsPanel extends SidebarPanel
         return 'details';
     }
 
-    AddObject3DProperties (model, object3D)
+    AddObject3DProperties (model, object3D, materials)
     {
         this.Clear ();
         let table = AddDiv (this.contentDiv, 'ov_property_table');
         let boundingBox = GetBoundingBox (object3D);
         let size = SubCoord3D (boundingBox.max, boundingBox.min);
         let unit = model.GetUnit ();
-        this.AddProperty (table, new Property (PropertyType.Integer, Loc ('Vertices'), object3D.VertexCount ()));
-        let lineSegmentCount = object3D.LineSegmentCount ();
-        if (lineSegmentCount > 0) {
-            this.AddProperty (table, new Property (PropertyType.Integer, Loc ('Lines'), lineSegmentCount));
-        }
-        let triangleCount = object3D.TriangleCount ();
-        if (triangleCount > 0) {
-            this.AddProperty (table, new Property (PropertyType.Integer, Loc ('Triangles'), triangleCount));
-        }
         if (unit !== Unit.Unknown) {
             this.AddProperty (table, new Property (PropertyType.Text, Loc ('Unit'), UnitToString (unit)));
         }
@@ -79,6 +70,24 @@ export class SidebarDetailsPanel extends SidebarPanel
             const surfaceArea = CalculateSurfaceArea (object3D);
             return new Property (PropertyType.Number, null, surfaceArea);
         });
+        if (materials !== undefined && materials !== null && materials.length > 0) {
+            this.AddMaterialRows (table, materials);
+        }
+
+        // Mesh counts are rarely needed, so they start folded away.
+        let statistics = AddDomElement (this.contentDiv, 'details', 'ov_property_details');
+        AddDomElement (statistics, 'summary', null, Loc ('Mesh statistics'));
+        let statisticsTable = AddDiv (statistics, 'ov_property_table');
+        this.AddProperty (statisticsTable, new Property (PropertyType.Integer, Loc ('Vertices'), object3D.VertexCount ()));
+        let lineSegmentCount = object3D.LineSegmentCount ();
+        if (lineSegmentCount > 0) {
+            this.AddProperty (statisticsTable, new Property (PropertyType.Integer, Loc ('Lines'), lineSegmentCount));
+        }
+        let triangleCount = object3D.TriangleCount ();
+        if (triangleCount > 0) {
+            this.AddProperty (statisticsTable, new Property (PropertyType.Integer, Loc ('Triangles'), triangleCount));
+        }
+
         if (object3D.PropertyGroupCount () > 0) {
             let customTable = AddDiv (this.contentDiv, 'ov_property_table ov_property_table_custom');
             for (let i = 0; i < object3D.PropertyGroupCount (); i++) {
@@ -139,6 +148,24 @@ export class SidebarDetailsPanel extends SidebarPanel
             AddTextureMap (this, table, Loc ('Metallic Map'), material.metalnessMap);
         }
         this.Resize ();
+    }
+
+    AddMaterialRows (table, materials)
+    {
+        let name = (materials.length === 1 ? Loc ('Material') : Loc ('Materials'));
+        for (let i = 0; i < materials.length; i++) {
+            let material = materials[i];
+            let row = AddDiv (table, 'ov_property_table_row');
+            let nameColumn = AddDiv (row, 'ov_property_table_cell ov_property_table_name', i === 0 ? name + ':' : '');
+            nameColumn.setAttribute ('title', name);
+            let valueColumn = AddDiv (row, 'ov_property_table_cell ov_property_table_value');
+            let materialName = GetMaterialName (material.name);
+            if (!material.vertexColors) {
+                valueColumn.appendChild (CreateInlineColorCircle (material.color));
+            }
+            AddDomElement (valueColumn, 'span', null, materialName);
+            valueColumn.setAttribute ('title', materialName);
+        }
     }
 
     AddPropertyGroup (table, propertyGroup)

@@ -1,9 +1,8 @@
 import { MeshInstanceId } from '../engine/model/meshinstance.js';
 import { AddDiv, AddDomElement, CreateDiv, ShowDomElement, ClearDomElement, InsertDomElementBefore, SetDomElementHeight, GetDomElementOuterHeight } from '../engine/viewer/domutils.js';
-import { CalculatePopupPositionToElementBottomRight, ShowListPopup } from './dialogs.js';
 import { MeshItem, NavigatorItemRecurse, NodeItem } from './navigatoritems.js';
-import { NavigatorPanel, NavigatorPopupButton } from './navigatorpanel.js';
-import { AddSvgIconElement, GetMaterialName, GetMeshName, GetNodeName, SetSvgIconImageElement } from './utils.js';
+import { NavigatorPanel } from './navigatorpanel.js';
+import { AddSvgIconElement, GetMeshName, GetNodeName, SetSvgIconImageElement } from './utils.js';
 import { Loc, FLoc } from '../engine/core/localization.js';
 
 const MeshesPanelMode =
@@ -11,56 +10,6 @@ const MeshesPanelMode =
     Simple : 0,
     TreeView : 1
 };
-
-class NavigatorMaterialsPopupButton extends NavigatorPopupButton
-{
-    constructor (parentDiv)
-    {
-        super (parentDiv);
-        this.materialInfoArray = null;
-    }
-
-    Update (materialInfoArray)
-    {
-        this.materialInfoArray = materialInfoArray;
-        if (this.materialInfoArray === null) {
-            return;
-        }
-
-        let materialsText = FLoc ('Materials ({0})', this.materialInfoArray.length);
-        this.buttonText.innerHTML = materialsText;
-    }
-
-    OnButtonClick ()
-    {
-        if (this.materialInfoArray === null) {
-            return;
-        }
-
-        let materialItems = [];
-        for (let i = 0; i < this.materialInfoArray.length; i++) {
-            let usedMaterial = this.materialInfoArray[i];
-            materialItems.push ({
-                name : GetMaterialName (usedMaterial.name),
-                color : usedMaterial.color
-            });
-        }
-
-        if (materialItems.length === 0) {
-            return;
-        }
-
-        this.popup = ShowListPopup (materialItems, {
-            calculatePosition : (contentDiv) => {
-                return CalculatePopupPositionToElementBottomRight (this.button, contentDiv);
-            },
-            onClick : (index) => {
-                let usedMaterial = this.materialInfoArray[index];
-                this.callbacks.onMaterialSelected (usedMaterial.index);
-            }
-        });
-    }
-}
 
 export class NavigatorMeshesPanel extends NavigatorPanel
 {
@@ -98,8 +47,9 @@ export class NavigatorMeshesPanel extends NavigatorPanel
         InsertDomElementBefore (this.buttonsDiv, this.treeDiv);
         this.showAllIcon = null;
 
-        this.popupDiv = AddDiv (this.panelDiv, 'ov_navigator_info_panel');
-        this.materialsButton = new NavigatorMaterialsPopupButton (this.popupDiv);
+        this.missingFilesDiv = CreateDiv ('ov_parts_missing_files');
+        InsertDomElementBefore (this.missingFilesDiv, this.buttonsDiv);
+        ShowDomElement (this.missingFilesDiv, false);
     }
 
     GetName ()
@@ -116,9 +66,9 @@ export class NavigatorMeshesPanel extends NavigatorPanel
     {
         let titleHeight = GetDomElementOuterHeight (this.titleDiv);
         let buttonsHeight = GetDomElementOuterHeight (this.buttonsDiv);
-        let popupHeight = GetDomElementOuterHeight (this.popupDiv);
+        let missingFilesHeight = GetDomElementOuterHeight (this.missingFilesDiv);
         let height = this.parentDiv.offsetHeight;
-        SetDomElementHeight (this.treeDiv, height - titleHeight - buttonsHeight - popupHeight);
+        SetDomElementHeight (this.treeDiv, height - titleHeight - buttonsHeight - missingFilesHeight);
     }
 
     Clear ()
@@ -133,26 +83,10 @@ export class NavigatorMeshesPanel extends NavigatorPanel
     ClearMeshTree ()
     {
         super.Clear ();
-        this.materialsButton.Clear ();
+        ShowDomElement (this.missingFilesDiv, false);
         this.nodeIdToItem = new Map ();
         this.meshInstanceIdToItem = new Map ();
         this.rootItem = null;
-    }
-
-    Init (callbacks)
-    {
-        super.Init (callbacks);
-        this.materialsButton.Init ({
-            onMeshHover : (meshInstanceId) => {
-                this.callbacks.onMeshTemporarySelected (meshInstanceId);
-            },
-            onMeshSelected : (meshInstanceId) => {
-                this.callbacks.onMeshSelected (meshInstanceId);
-            },
-            onMaterialSelected : (materialIndex) => {
-                this.callbacks.onMaterialSelected (materialIndex);
-            }
-        });
     }
 
     Fill (importResult)
@@ -171,6 +105,13 @@ export class NavigatorMeshesPanel extends NavigatorPanel
 
         this.FillButtons ();
         this.FillMeshTree (importResult.model);
+
+        let missingFiles = importResult.missingFiles;
+        if (missingFiles.length > 0) {
+            let text = (missingFiles.length === 1 ? Loc ('1 file is missing') : FLoc ('{0} files are missing', missingFiles.length));
+            this.missingFilesDiv.textContent = text + ': ' + missingFiles.join (', ') + '. ' + Loc ('Open the files together with the model to see it with its textures and materials.');
+            ShowDomElement (this.missingFilesDiv, true);
+        }
         this.Resize ();
     }
 
@@ -361,11 +302,6 @@ export class NavigatorMeshesPanel extends NavigatorPanel
         if (this.rootItem !== null) {
             UpdateNode (this.rootItem);
         }
-    }
-
-    UpdateMaterialList (materialInfoArray)
-    {
-        this.materialsButton.Update (materialInfoArray);
     }
 
     GetNodeItem (nodeId)

@@ -280,6 +280,29 @@ div.ov_floating_panel_body div.ov_floating_panel_wide_button
 	padding: 7px;
 }
 
+div.ov_explode_row
+{
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+input.ov_explode_slider
+{
+	flex: 1;
+	accent-color: var(--ov_selected_icon_color);
+	cursor: pointer;
+}
+
+div.ov_explode_value
+{
+	width: 40px;
+	text-align: right;
+	color: var(--ov_foreground_color);
+	font-variant-numeric: tabular-nums;
+}
+
 div.ov_properties_files
 {
 	margin-top: 16px;
@@ -340,6 +363,9 @@ div.ov_popup.ov_menu
 	width: auto;
 	min-width: 190px;
 	padding: 6px;
+	max-height: calc(100vh - 64px);
+	overflow-y: auto;
+	box-sizing: border-box;
 }
 
 div.ov_menu div.ov_menu_item
@@ -488,8 +514,7 @@ div.ov_tree_view div.ov_tree_item.hidden_item div.ov_tree_item_button
 
 div.ov_topbar svg.logo_image
 {
-	width: 32px;
-	overflow: hidden;
+	display: none;
 }
 
 div.ov_topbar div.main_file_name
@@ -512,4 +537,44 @@ div.ov_floating_panel
 	max-width: none;
 }
 
+}
+
+/* Menus, popups and dialogs open above the top bar and the floating panels. */
+
+div.ov_modal_overlay
+{
+	z-index: 100;
+}
+
+div.ov_modal
+{
+	z-index: 101;
+}
+
+/* Properties and parts panel details */
+
+details.ov_property_details
+{
+	margin-top: 12px;
+	padding-top: 8px;
+	border-top: 1px solid var(--ov_border_color);
+}
+
+details.ov_property_details summary
+{
+	cursor: pointer;
+	padding: 4px 0px;
+	opacity: 0.8;
+}
+
+div.ov_parts_missing_files
+{
+	margin: 0px 0px 8px 0px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 1.4;
+	color: var(--ov_foreground_color);
+	background: var(--ov_hover_color);
+	border-left: 3px solid #e0a030;
 }

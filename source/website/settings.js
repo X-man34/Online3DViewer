@@ -1,6 +1,8 @@
 import { NavigationMode, ProjectionMode } from '../engine/viewer/camera.js';
 import { RGBAColor, RGBColor, RGBColorIsEqual } from '../engine/model/color.js';
 import { EdgeSettings } from '../engine/viewer/viewermodel.js';
+import { DisplayMode } from '../engine/viewer/viewer.js';
+import { SelectionLevel } from './navigator.js';
 import { CookieGetBoolVal, CookieGetRGBColorVal, CookieGetIntVal, CookieGetStringVal, CookieSetBoolVal, CookieSetRGBColorVal, CookieSetIntVal, CookieSetStringVal, CookieSetRGBAColorVal, CookieGetRGBAColorVal } from './cookiehandler.js';
 import { GetPreferredColorScheme } from './utils.js';
 
@@ -27,6 +29,8 @@ export class Settings
             this.defaultColor = new RGBColor (200, 200, 200);
         }
         this.edgeSettings = new EdgeSettings (false, new RGBColor (0, 0, 0), 1);
+        this.displayMode = DisplayMode.Shaded;
+        this.selectionLevel = SelectionLevel.Subassembly;
     }
 
     LoadFromCookies ()
@@ -48,6 +52,8 @@ export class Settings
         this.edgeSettings.showEdges = CookieGetBoolVal ('ov_show_edges', false);
         this.edgeSettings.edgeColor = CookieGetRGBColorVal ('ov_edge_color', new RGBColor (0, 0, 0));
         this.edgeSettings.edgeThreshold = CookieGetIntVal ('ov_edge_threshold', 1);
+        this.selectionLevel = CookieGetIntVal ('ov_selection_level', SelectionLevel.Subassembly);
+        this.displayMode = CookieGetIntVal ('ov_display_mode', this.edgeSettings.showEdges ? DisplayMode.ShadedWithEdges : DisplayMode.Shaded);
     }
 
     SaveToCookies ()
@@ -62,6 +68,8 @@ export class Settings
         CookieSetBoolVal ('ov_show_edges', this.edgeSettings.showEdges);
         CookieSetRGBColorVal ('ov_edge_color', this.edgeSettings.edgeColor);
         CookieSetIntVal ('ov_edge_threshold', this.edgeSettings.edgeThreshold);
+        CookieSetIntVal ('ov_display_mode', this.displayMode);
+        CookieSetIntVal ('ov_selection_level', this.selectionLevel);
     }
 }
 

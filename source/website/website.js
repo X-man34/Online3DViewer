@@ -1,9 +1,10 @@
+import { ExplodeController } from './explode.js';
 import { GetFileExtension, TransformFileHostUrls } from '../engine/io/fileutils.js';
 import { InputFilesFromFileObjects, InputFilesFromUrls } from '../engine/import/importerfiles.js';
 import { ImportErrorCode, ImportSettings } from '../engine/import/importer.js';
 import { NavigationMode, ProjectionMode } from '../engine/viewer/camera.js';
 import { RGBColor } from '../engine/model/color.js';
-import { StandardView, Viewer } from '../engine/viewer/viewer.js';
+import { DisplayMode, DisplayModeHasEdges, StandardView, Viewer } from '../engine/viewer/viewer.js';
 import { AddDiv, AddDomElement, ShowDomElement, SetDomElementOuterHeight, CreateDomElement, GetDomElementOuterWidth, ClearDomElement } from '../engine/viewer/domutils.js';
 import { FloatingPanelHost } from './floatingpanel.js';
 import { NavigatorFilesPanel } from './navigatorfilespanel.js';
@@ -11,7 +12,7 @@ import { CallApi, GetModelLink } from './apiclient.js';
 import { CalculatePopupPositionToScreen, ShowMessageDialog } from './dialogs.js';
 import { HandleEvent } from './eventhandler.js';
 import { HashHandler } from './hashhandler.js';
-import { GetSelectionModeFromEvent, Navigator, SelectionMode } from './navigator.js';
+import { GetSelectionModeFromEvent, Navigator, SelectionLevel, SelectionMode } from './navigator.js';
 import { CameraSettings, Settings, Theme } from './settings.js';
 import { Sidebar } from './sidebar.js';
 import { CreateDefaultSectionSettings, SectionViewPanel } from './sectionviewpanel.js';
@@ -176,6 +177,8 @@ export class Website
         this.viewer = new Viewer ();
         this.measureTool = new MeasureTool (this.viewer, this.settings);
         this.componentDragController = new ComponentDragController (this.viewer);
+        this.explodeController = new ExplodeController (this.viewer);
+        this.explodeSlider = null;
         this.sectionSettings = new SectionSettings ();
         this.sectionViewPanel = null;
         this.sectionPreviousSettings = null;
@@ -315,6 +318,7 @@ export class Website
         this.measureTool.SetActive (false);
         this.SetComponentDragMode (false);
         this.viewer.ResetComponentTranslations ();
+        this.ClearExplode ();
         this.UpdateMoveButton ();
         this.sectionSettings = new SectionSettings ();
         this.viewer.SetSectionSettings (this.sectionSettings);
@@ -356,8 +360,53 @@ export class Website
                 this.navigator.ClearSelection ();
             }
         } else {
-            this.navigator.SelectMeshes ([meshUserData.originalMeshInstance.id], selectionMode, true);
+            let level = this.GetClickSelectionLevel (ev);
+            let meshIds = this.navigator.GetMeshIdsForLevel (meshUserData.originalMeshInstance.id, level);
+            this.navigator.SelectMeshes (meshIds, selectionMode, true);
         }
+    }
+
+    // Alt+click picks at the other level, to get one part out of a subassembly or the reverse.
+    GetClickSelectionLevel (ev)
+    {
+        let level = this.settings.selectionLevel;
+        if (ev !== undefined && ev !== null && ev.altKey) {
+            level = (level === SelectionLevel.Subassembly ? SelectionLevel.Part : SelectionLevel.Subassembly);
+        }
+        return level;
+    }
+
+    SetSelectionLevel (level)
+    {
+        this.settings.selectionLevel = level;
+        this.settings.SaveToCookies ();
+        SetSvgIconImageElement (this.selectionLevelButton.buttonImg, level === SelectionLevel.Subassembly ? 'select_assembly' : 'select_part');
+        this.selectionLevelButton.SetTitle (level === SelectionLevel.Subassembly ? Loc ('Select subassemblies') : Loc ('Select parts'));
+    }
+
+    GetSelectionLevelItems ()
+    {
+        let level = this.settings.selectionLevel;
+        return [
+            {
+                name : Loc ('Select subassemblies'),
+                icon : 'select_assembly',
+                checked : level === SelectionLevel.Subassembly,
+                shortcut : level === SelectionLevel.Subassembly ? null : Loc ('Alt+click'),
+                onClick : () => {
+                    this.SetSelectionLevel (SelectionLevel.Subassembly);
+                }
+            },
+            {
+                name : Loc ('Select parts'),
+                icon : 'select_part',
+                checked : level === SelectionLevel.Part,
+                shortcut : level === SelectionLevel.Part ? null : Loc ('Alt+click'),
+                onClick : () => {
+                    this.SetSelectionLevel (SelectionLevel.Part);
+                }
+            }
+        ];
     }
 
     OnModelMouseMoved (mouseCoordinates)
@@ -383,12 +432,12 @@ export class Website
         if (meshUserData === null) {
             return;
         }
-        let meshItem = this.navigator.GetMeshItem (meshUserData.originalMeshInstance.id);
-        if (meshItem === undefined) {
+        let name = this.navigator.GetNameForLevel (meshUserData.originalMeshInstance.id, this.settings.selectionLevel);
+        if (name === null) {
             return;
         }
         this.hoverLabelDiv.innerHTML = '';
-        this.hoverLabelDiv.textContent = meshItem.name;
+        this.hoverLabelDiv.textContent = name;
         ShowDomElement (this.hoverLabelDiv, true);
         let railWidth = GetDomElementOuterWidth (this.parameters.toolRailDiv);
         let left = railWidth + mouseCoordinates.x + 14;
@@ -411,10 +460,13 @@ export class Website
         let meshIds = this.navigator.GetSelectedMeshIds ();
         let materialIndex = this.navigator.GetSelectedMaterialIndex ();
         let text = null;
-        if (meshIds.length === 1) {
-            text = this.navigator.GetMeshItem (meshIds[0]).name;
-        } else if (meshIds.length > 1) {
-            text = FLoc ('{0} parts selected', meshIds.length);
+        if (meshIds.length > 0) {
+            text = this.navigator.GetSelectionName ();
+            if (text === null) {
+                text = FLoc ('{0} parts selected', meshIds.length);
+            } else if (meshIds.length > 1) {
+                text = FLoc ('{0} ({1} parts)', text, meshIds.length);
+            }
         } else if (materialIndex !== null && this.model !== null) {
             text = GetMaterialName (this.model.GetMaterial (materialIndex).name);
         }
@@ -434,13 +486,66 @@ export class Website
         let meshIds = this.navigator.GetSelectedMeshIds ();
         let materialIndex = this.navigator.GetSelectedMaterialIndex ();
         if (meshIds.length === 1) {
-            this.sidebar.AddObject3DProperties (this.model, this.model.GetMeshInstance (meshIds[0]));
+            let materials = this.GetMaterialsForMesh (meshIds[0]).map ((info) => this.model.GetMaterial (info.index));
+            this.sidebar.AddObject3DProperties (this.model, this.model.GetMeshInstance (meshIds[0]), materials);
         } else if (materialIndex !== null) {
             this.sidebar.AddMaterialProperties (this.model.GetMaterial (materialIndex));
         } else {
-            this.sidebar.AddObject3DProperties (this.model, this.model);
+            this.sidebar.AddObject3DProperties (this.model, this.model, null);
         }
         this.UpdateSelectionChip ();
+    }
+
+    GetMaterialsForMesh (meshInstanceId)
+    {
+        function GetMeshUserDataArray (viewer, meshInstanceId)
+        {
+            let userDataArr = [];
+            viewer.EnumerateMeshesAndLinesUserData ((meshUserData) => {
+                if (meshUserData.originalMeshInstance.id.IsEqual (meshInstanceId)) {
+                    userDataArr.push (meshUserData);
+                }
+            });
+            return userDataArr;
+        }
+
+        function GetMaterialReferenceInfo (model, materialIndex)
+        {
+            const material = model.GetMaterial (materialIndex);
+            return {
+                index : materialIndex,
+                name : material.name,
+                color : material.color.Clone ()
+            };
+        }
+
+        function GetMaterialsForMesh (viewer, model, meshInstanceId)
+        {
+            let usedMaterials = [];
+            if (meshInstanceId === null) {
+                for (let materialIndex = 0; materialIndex < model.MaterialCount (); materialIndex++) {
+                    usedMaterials.push (GetMaterialReferenceInfo (model, materialIndex));
+                }
+            } else {
+                let userDataArr = GetMeshUserDataArray (viewer, meshInstanceId);
+                let addedMaterialIndices = new Set ();
+                for (let userData of userDataArr) {
+                    for (let materialIndex of userData.originalMaterials) {
+                        if (addedMaterialIndices.has (materialIndex)) {
+                            continue;
+                        }
+                        usedMaterials.push (GetMaterialReferenceInfo (model, materialIndex));
+                        addedMaterialIndices.add (materialIndex);
+                    }
+                }
+            }
+            usedMaterials.sort ((a, b) => {
+                return a.index - b.index;
+            });
+            return usedMaterials;
+        }
+
+        return GetMaterialsForMesh (this.viewer, this.model, meshInstanceId);
     }
 
     OnModelDragMouseDown (mouseCoordinates, button)
@@ -968,10 +1073,37 @@ export class Website
         }
     }
 
+    // The edges toggle in Settings and the Display menu share one state: keep them in step.
     UpdateEdgeDisplay ()
     {
+        let showEdges = this.settings.edgeSettings.showEdges;
+        if (showEdges !== DisplayModeHasEdges (this.settings.displayMode)) {
+            this.settings.displayMode = showEdges ? DisplayMode.ShadedWithEdges : DisplayMode.Shaded;
+        }
         this.settings.SaveToCookies ();
-        this.viewer.SetEdgeSettings (this.settings.edgeSettings);
+        this.ApplyDisplayMode ();
+    }
+
+    ApplyDisplayMode ()
+    {
+        let edgeSettings = this.settings.edgeSettings.Clone ();
+        edgeSettings.showEdges = DisplayModeHasEdges (this.settings.displayMode);
+        if (this.settings.displayMode === DisplayMode.HiddenLinesRemoved || this.settings.displayMode === DisplayMode.Wireframe) {
+            // Only the edges are drawn, so they need to stand out from the background.
+            edgeSettings.edgeColor = (this.settings.themeId === Theme.Dark ? new RGBColor (225, 225, 225) : new RGBColor (40, 40, 40));
+        }
+        this.viewer.SetDisplayMode (this.settings.displayMode);
+        this.viewer.SetEdgeSettings (edgeSettings);
+    }
+
+    SetDisplayMode (displayMode)
+    {
+        this.settings.displayMode = displayMode;
+        this.settings.edgeSettings.showEdges = DisplayModeHasEdges (displayMode);
+        this.sidebar.UpdateControlsStatus ();
+        HandleEvent ('display_mode_changed', displayMode.toString ());
+        this.settings.SaveToCookies ();
+        this.ApplyDisplayMode ();
     }
 
     ResetSectionSettingsForModel ()
@@ -1090,12 +1222,29 @@ export class Website
     ResetComponentPositions ()
     {
         this.componentDragController.Reset ();
+        this.ClearExplode ();
         this.UpdateMoveButton ();
     }
 
     UpdateMoveButton ()
     {
-        this.panelHost.GetButton ('move').SetActive (this.viewer.HasComponentTranslations ());
+        this.panelHost.GetButton ('move').SetActive (this.viewer.HasComponentTranslations () && !this.explodeController.IsExploded ());
+        this.panelHost.GetButton ('explode').SetActive (this.explodeController.IsExploded ());
+    }
+
+    SetExplodeFactor (factor)
+    {
+        this.explodeController.SetFactor (factor);
+        this.UpdateMoveButton ();
+    }
+
+    ClearExplode ()
+    {
+        this.explodeController.Clear ();
+        if (this.explodeSlider !== null) {
+            this.explodeSlider.value = 0;
+            this.explodeValueDiv.innerHTML = '0%';
+        }
     }
 
     CreateFloatingPanels ()
@@ -1142,6 +1291,26 @@ export class Website
         AddDiv (movePanel.GetBodyDiv (), 'ov_floating_panel_text', Loc ('Drag a part to move it. The view rotates when you drag the background.'));
         let resetButton = AddDiv (movePanel.GetBodyDiv (), 'ov_button outline ov_floating_panel_wide_button', Loc ('Reset part positions'));
         resetButton.addEventListener ('click', () => {
+            this.ResetComponentPositions ();
+        });
+
+        let explodePanel = this.panelHost.AddPanel ('explode', 'explode', Loc ('Explode'), {});
+        AddDiv (explodePanel.GetBodyDiv (), 'ov_floating_panel_text', Loc ('Slide to move the parts away from the centre of the model.'));
+        let explodeRow = AddDiv (explodePanel.GetBodyDiv (), 'ov_explode_row');
+        this.explodeSlider = AddDomElement (explodeRow, 'input', 'ov_explode_slider');
+        this.explodeSlider.setAttribute ('type', 'range');
+        this.explodeSlider.setAttribute ('min', '0');
+        this.explodeSlider.setAttribute ('max', '100');
+        this.explodeSlider.setAttribute ('aria-label', Loc ('Explode'));
+        this.explodeSlider.value = 0;
+        this.explodeValueDiv = AddDiv (explodeRow, 'ov_explode_value', '0%');
+        this.explodeSlider.addEventListener ('input', () => {
+            let percent = parseInt (this.explodeSlider.value, 10);
+            this.explodeValueDiv.innerHTML = percent.toString () + '%';
+            this.SetExplodeFactor (percent / 100.0);
+        });
+        let explodeResetButton = AddDiv (explodePanel.GetBodyDiv (), 'ov_button outline ov_floating_panel_wide_button', Loc ('Reset part positions'));
+        explodeResetButton.addEventListener ('click', () => {
             this.ResetComponentPositions ();
         });
 
@@ -1193,6 +1362,9 @@ export class Website
         }
 
         this.settings.SaveToCookies ();
+        if (resetColors && (this.settings.displayMode === DisplayMode.HiddenLinesRemoved || this.settings.displayMode === DisplayMode.Wireframe)) {
+            this.ApplyDisplayMode ();
+        }
     }
 
     InitViewer ()
@@ -1205,7 +1377,7 @@ export class Website
         canvas.addEventListener ('mousedown', () => {
             this.HideHoverLabel ();
         });
-        this.viewer.SetEdgeSettings (this.settings.edgeSettings);
+        this.ApplyDisplayMode ();
         this.viewer.SetBackgroundColor (this.settings.backgroundColor);
         this.viewer.SetNavigationMode (this.cameraSettings.navigationMode);
         this.viewer.SetProjectionMode (this.cameraSettings.projectionMode);
@@ -1236,23 +1408,21 @@ export class Website
 
     GetDisplayModeItems ()
     {
-        let showEdges = this.settings.edgeSettings.showEdges;
-        return [
-            {
-                name : Loc ('Shaded with edges'),
-                checked : showEdges,
-                onClick : () => {
-                    this.SetShowEdges (true);
-                }
-            },
-            {
-                name : Loc ('Shaded'),
-                checked : !showEdges,
-                onClick : () => {
-                    this.SetShowEdges (false);
-                }
-            }
+        let modes = [
+            { mode : DisplayMode.ShadedWithEdges, name : Loc ('Shaded with edges') },
+            { mode : DisplayMode.Shaded, name : Loc ('Shaded') },
+            { mode : DisplayMode.HiddenLinesRemoved, name : Loc ('Hidden lines removed') },
+            { mode : DisplayMode.Wireframe, name : Loc ('Wireframe') }
         ];
+        return modes.map ((item) => {
+            return {
+                name : item.name,
+                checked : this.settings.displayMode === item.mode,
+                onClick : () => {
+                    this.SetDisplayMode (item.mode);
+                }
+            };
+        });
     }
 
     GetViewSettingsItems ()
@@ -1324,14 +1494,6 @@ export class Website
             return this.navigator.IsMeshVisible (meshUserData.originalMeshInstance.id);
         });
         this.viewer.SetStandardView (view, boundingSphere, true);
-    }
-
-    SetShowEdges (showEdges)
-    {
-        this.settings.edgeSettings.showEdges = showEdges;
-        this.sidebar.UpdateControlsStatus ();
-        HandleEvent ('edge_display_changed', showEdges ? 'on' : 'off');
-        this.UpdateEdgeDisplay ();
     }
 
     SetProjectionMode (projectionMode)
@@ -1406,10 +1568,24 @@ export class Website
                 { separator : true },
                 ...this.GetDisplayModeItems (),
                 { separator : true },
-                ...this.GetViewSettingsItems ()
+                ...this.GetViewSettingsItems (),
+                { separator : true },
+                ...this.GetSelectionLevelItems (),
+                { separator : true },
+                {
+                    name : Loc ('Full screen'),
+                    icon : 'fullscreen',
+                    onClick : () => {
+                        this.ToggleFullscreen ();
+                    }
+                }
             ];
         });
-        let fullscreenButton = AddButton (this.toolbar, 'fullscreen', Loc ('Full screen'), ['only_on_model'], () => {
+        this.selectionLevelButton = AddMenuButton (this.toolbar, 'select_assembly', Loc ('Select subassemblies'), ['only_on_model', 'only_full_width'], () => {
+            return this.GetSelectionLevelItems ();
+        });
+        this.SetSelectionLevel (this.settings.selectionLevel);
+        let fullscreenButton = AddButton (this.toolbar, 'fullscreen', Loc ('Full screen'), ['only_on_model', 'only_full_width'], () => {
             this.ToggleFullscreen ();
         });
         document.addEventListener ('fullscreenchange', () => {
@@ -1678,62 +1854,12 @@ export class Website
 
     InitNavigator ()
     {
-        function GetMeshUserDataArray (viewer, meshInstanceId)
-        {
-            let userDataArr = [];
-            viewer.EnumerateMeshesAndLinesUserData ((meshUserData) => {
-                if (meshUserData.originalMeshInstance.id.IsEqual (meshInstanceId)) {
-                    userDataArr.push (meshUserData);
-                }
-            });
-            return userDataArr;
-        }
-
-        function GetMaterialReferenceInfo (model, materialIndex)
-        {
-            const material = model.GetMaterial (materialIndex);
-            return {
-                index : materialIndex,
-                name : material.name,
-                color : material.color.Clone ()
-            };
-        }
-
-        function GetMaterialsForMesh (viewer, model, meshInstanceId)
-        {
-            let usedMaterials = [];
-            if (meshInstanceId === null) {
-                for (let materialIndex = 0; materialIndex < model.MaterialCount (); materialIndex++) {
-                    usedMaterials.push (GetMaterialReferenceInfo (model, materialIndex));
-                }
-            } else {
-                let userDataArr = GetMeshUserDataArray (viewer, meshInstanceId);
-                let addedMaterialIndices = new Set ();
-                for (let userData of userDataArr) {
-                    for (let materialIndex of userData.originalMaterials) {
-                        if (addedMaterialIndices.has (materialIndex)) {
-                            continue;
-                        }
-                        usedMaterials.push (GetMaterialReferenceInfo (model, materialIndex));
-                        addedMaterialIndices.add (materialIndex);
-                    }
-                }
-            }
-            usedMaterials.sort ((a, b) => {
-                return a.index - b.index;
-            });
-            return usedMaterials;
-        }
-
         this.navigator.Init ({
             fitMeshToWindow : (meshInstanceId) => {
                 this.FitMeshToWindow (meshInstanceId);
             },
             fitMeshesToWindow : (meshInstanceIdSet) => {
                 this.FitMeshesToWindow (meshInstanceIdSet);
-            },
-            getMaterialsForMesh : (meshInstanceId) => {
-                return GetMaterialsForMesh (this.viewer, this.model, meshInstanceId);
             },
             onMeshVisibilityChanged : () => {
                 this.UpdateMeshesVisibility ();

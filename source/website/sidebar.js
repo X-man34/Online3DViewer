@@ -67,9 +67,9 @@ export class Sidebar
         this.settingsPanel.Clear ();
     }
 
-    AddObject3DProperties (model, object3D)
+    AddObject3DProperties (model, object3D, materials)
     {
-        this.detailsPanel.AddObject3DProperties (model, object3D);
+        this.detailsPanel.AddObject3DProperties (model, object3D, materials);
     }
 
     AddMaterialProperties (material)

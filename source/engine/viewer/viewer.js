@@ -62,6 +62,32 @@ export const StandardView =
 };
 
 /**
+ * How the faces of the model are drawn. Edges are set separately with {@link EdgeSettings}.
+ * @enum
+ */
+export const DisplayMode =
+{
+    /** Faces are shaded. */
+    Shaded : 1,
+    /** Faces are shaded, and edges are meant to be shown. */
+    ShadedWithEdges : 2,
+    /** Faces hide what is behind them, but only the edges are drawn. */
+    HiddenLinesRemoved : 3,
+    /** Only the edges are drawn, and every edge shows, even the ones behind faces. */
+    Wireframe : 4
+};
+
+/**
+ * Returns true if the display mode draws edges.
+ * @param {DisplayMode} displayMode The display mode.
+ * @returns {boolean}
+ */
+export function DisplayModeHasEdges (displayMode)
+{
+    return displayMode !== DisplayMode.Shaded;
+}
+
+/**
  * Returns the direction from the center to the eye and the up vector of a standard view.
  * @param {StandardView} view The standard view.
  * @param {Direction} upDirection The up direction of the model.
@@ -237,6 +263,7 @@ export class Viewer
         this.axisTriad = null;
         this.outlineRenderer = null;
         this.hasOutline = false;
+        this.displayMode = DisplayMode.Shaded;
         this.settings = {
             animationSteps : 40
         };
@@ -540,6 +567,12 @@ export class Viewer
         this.Render ();
     }
 
+    SetComponentTranslations (items)
+    {
+        this.mainModel.SetComponentTranslations (items);
+        this.Render ();
+    }
+
     ResetComponentTranslations ()
     {
         this.mainModel.ResetComponentTranslations ();
@@ -549,6 +582,43 @@ export class Viewer
     HasComponentTranslations ()
     {
         return this.mainModel.HasComponentTranslations ();
+    }
+
+    // The centre of each part where it was loaded, ignoring any moves. Returns a list of
+    // { meshInstanceId, center } items.
+    GetComponentCenters ()
+    {
+        let boxes = new Map ();
+        this.mainModel.UpdateWorldMatrix ();
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            if (mesh.userData.originalMeshInstance === undefined) {
+                return;
+            }
+            let meshInstanceId = mesh.userData.originalMeshInstance.id;
+            let key = meshInstanceId.GetKey ();
+            let box = new THREE.Box3 ().setFromObject (mesh);
+            if (box.isEmpty ()) {
+                return;
+            }
+            if (boxes.has (key)) {
+                boxes.get (key).box.union (box);
+            } else {
+                boxes.set (key, {
+                    meshInstanceId : meshInstanceId,
+                    box : box
+                });
+            }
+        });
+        let result = [];
+        for (let item of boxes.values ()) {
+            let center = item.box.getCenter (new THREE.Vector3 ());
+            center.sub (this.GetComponentTranslation (item.meshInstanceId));
+            result.push ({
+                meshInstanceId : item.meshInstanceId,
+                center : center
+            });
+        }
+        return result;
     }
 
     Render ()
@@ -593,6 +663,7 @@ export class Viewer
         const shadingType = GetShadingTypeOfObject (object);
         this.mainModel.SetMainObject (object);
         this.shadingModel.SetShadingType (shadingType);
+        this.ApplyDisplayModeToMeshes ();
 
         this.Render ();
     }
@@ -635,6 +706,52 @@ export class Viewer
         this.Render ();
     }
 
+    GetDisplayMode ()
+    {
+        return this.displayMode;
+    }
+
+    /**
+     * Sets how faces are drawn. Edges are not changed: show them with SetEdgeSettings for the
+     * modes where {@link DisplayModeHasEdges} is true.
+     * @param {DisplayMode} displayMode The display mode.
+     */
+    SetDisplayMode (displayMode)
+    {
+        this.displayMode = displayMode;
+        this.ApplyDisplayModeToMeshes ();
+        this.Render ();
+    }
+
+    ApplyDisplayModeToMeshes ()
+    {
+        // Hidden lines removed: faces fill the depth buffer but are not drawn, so they hide the
+        // edges behind them. Wireframe: faces are not drawn at all.
+        let edgesOnly = (this.displayMode === DisplayMode.HiddenLinesRemoved || this.displayMode === DisplayMode.Wireframe);
+        let hideNothing = (this.displayMode === DisplayMode.Wireframe);
+        let ApplyToMaterials = (materials) => {
+            if (materials === null || materials === undefined) {
+                return;
+            }
+            let materialArray = Array.isArray (materials) ? materials : [materials];
+            for (let material of materialArray) {
+                if (material.userData.ovDepthWrite === undefined) {
+                    material.userData.ovDepthWrite = material.depthWrite;
+                }
+                material.colorWrite = !edgesOnly;
+                material.depthWrite = hideNothing ? false : material.userData.ovDepthWrite;
+            }
+        };
+        this.mainModel.EnumerateMeshesAndLines ((mesh) => {
+            if (!mesh.isMesh) {
+                return;
+            }
+            ApplyToMaterials (mesh.material);
+            ApplyToMaterials (mesh.userData.threeMaterials);
+            ApplyToMaterials (mesh.userData.opaqueMaterials);
+        });
+    }
+
     SetMeshesHighlight (highlightColor, isHighlighted)
     {
         let withPolygonOffset = this.mainModel.HasLinesOrEdges ();
@@ -653,6 +770,9 @@ export class Viewer
             }
         });
         this.mainModel.UpdateSectionClipping ();
+        if (this.displayMode !== DisplayMode.Shaded && this.displayMode !== DisplayMode.ShadedWithEdges) {
+            this.ApplyDisplayModeToMeshes ();
+        }
 
         this.Render ();
     }
@@ -698,6 +818,7 @@ export class Viewer
             transparentMaterial.transparent = true;
             transparentMaterial.opacity = material.opacity * opacity;
             transparentMaterial.depthWrite = false;
+            transparentMaterial.userData.ovDepthWrite = false;
             return transparentMaterial;
         }
 

@@ -3,6 +3,8 @@ import { Coord3D, CoordIsEqual3D } from '../../source/engine/geometry/coord3d.js
 import { Direction } from '../../source/engine/geometry/geometry.js';
 import { GetStandardViewDirections, StandardView } from '../../source/engine/viewer/viewer.js';
 import { ViewHistory } from '../../source/website/viewhistory.js';
+import { CalculateExplodeDirections } from '../../source/website/explode.js';
+import * as THREE from 'three';
 
 export default function suite ()
 {
@@ -71,6 +73,29 @@ describe ('View History', function () {
         assert.strictEqual (history.Undo ('d'), 'c');
         assert.strictEqual (history.Undo ('c'), 'b');
         assert.ok (!history.CanUndo ());
+    });
+});
+
+
+describe ('Explode', function () {
+    it ('Moves parts away from the centre', function () {
+        let centers = [
+            { meshInstanceId : 'a', center : new THREE.Vector3 (0.0, 0.0, 0.0) },
+            { meshInstanceId : 'b', center : new THREE.Vector3 (4.0, 0.0, 0.0) },
+            { meshInstanceId : 'c', center : new THREE.Vector3 (2.0, 2.0, 0.0) }
+        ];
+        let directions = CalculateExplodeDirections (centers);
+        assert.strictEqual (directions.length, 3);
+        assert.ok (directions[0].direction.equals (new THREE.Vector3 (-2.0, -1.0, 0.0)));
+        assert.ok (directions[1].direction.equals (new THREE.Vector3 (2.0, -1.0, 0.0)));
+        assert.ok (directions[2].direction.equals (new THREE.Vector3 (0.0, 1.0, 0.0)));
+    });
+
+    it ('Does nothing with one part', function () {
+        let centers = [
+            { meshInstanceId : 'a', center : new THREE.Vector3 (1.0, 2.0, 3.0) }
+        ];
+        assert.strictEqual (CalculateExplodeDirections (centers).length, 0);
     });
 });
 
