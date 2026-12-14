@@ -76,8 +76,11 @@ export class ThreeModelLoaderUI
             },
             onLoadError : (importError) => {
                 progressDialog.Close ();
-                callbacks.onError (importError);
-                this.modalDialog = this.ShowErrorDialog (importError);
+                // onError returns true when it handles the error itself, for example by retrying.
+                let handled = callbacks.onError (importError);
+                if (handled !== true) {
+                    this.modalDialog = this.ShowErrorDialog (importError);
+                }
             },
         };
     }

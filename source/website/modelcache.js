@@ -190,6 +190,13 @@ export class DownloadedFileCache
                 return null;
             }
             let content = await response.arrayBuffer ();
+            // Some browsers, like Brave, can trim or drop stored data. A file with the wrong
+            // size is thrown away and downloaded again.
+            let expectedSize = (index[key] !== undefined ? index[key].size : null);
+            if (content.byteLength === 0 || (expectedSize !== null && content.byteLength !== expectedSize)) {
+                await this.Remove (key);
+                return null;
+            }
             index[key] = { size : content.byteLength, used : Date.now () };
             this.WriteIndex (index);
             return content;
@@ -223,6 +230,22 @@ export class DownloadedFileCache
         } catch (error) {
             // The browser can refuse to store more, for example when the disk is full.
         }
+    }
+
+    async Remove (key)
+    {
+        if (!this.isAvailable) {
+            return;
+        }
+        try {
+            let cache = await caches.open (PersistentCacheName);
+            await cache.delete (key);
+        } catch (error) {
+            // Already gone.
+        }
+        let index = this.ReadIndex ();
+        delete index[key];
+        this.WriteIndex (index);
     }
 
     async Clear ()

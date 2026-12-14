@@ -1073,13 +1073,13 @@ export class Website
 
     // Models opened before in this visit are shown from memory. Library files downloaded before
     // are read from the browser's cache instead of downloading them again.
-    async LoadModelFromInputFiles (files, settings, libraryModel = null)
+    async LoadModelFromInputFiles (files, settings, libraryModel = null, skipDownloadedFileCache = false)
     {
         if (this.IsLoadingModel ()) {
             return;
         }
         let isGltf = IsGltfInputFiles (files);
-        let callbacks = this.CreateModelLoadCallbacks (files, libraryModel, isGltf, new Set ());
+        let callbacks = this.CreateModelLoadCallbacks (files, settings, libraryModel, isGltf, new Set ());
         if (!isGltf) {
             let opened = this.openedModelCache.Get (GetFileListKey (files));
             if (opened !== null) {
@@ -1089,7 +1089,7 @@ export class Website
                 return;
             }
         }
-        if (this.downloadedFileCache.IsAvailable () && files.some ((file) => file.source === FileSource.Url)) {
+        if (!skipDownloadedFileCache && this.downloadedFileCache.IsAvailable () && files.some ((file) => file.source === FileSource.Url)) {
             this.SetUIState (WebsiteUIState.Loading);
             this.isPreparingModelLoad = true;
             try {
@@ -1121,7 +1121,24 @@ export class Website
         }
     }
 
-    CreateModelLoadCallbacks (files, libraryModel, isGltf, keysFromDisk)
+    // A model that fails to import from cached files gets one more try with fresh downloads,
+    // in case the cached copy was damaged.
+    RetryWithoutCachedFiles (files, settings, libraryModel, cachedKeys)
+    {
+        setTimeout (async () => {
+            for (let key of cachedKeys) {
+                await this.downloadedFileCache.Remove (key);
+            }
+            for (let file of files) {
+                if (file.source === FileSource.Url) {
+                    file.content = null;
+                }
+            }
+            this.LoadModelFromInputFiles (files, settings, libraryModel, true);
+        }, 0);
+    }
+
+    CreateModelLoadCallbacks (files, settings, libraryModel, isGltf, keysFromDisk)
     {
         let callbacks = {
             keysFromDisk : keysFromDisk,
@@ -1148,6 +1165,11 @@ export class Website
             },
             onError : (importError) =>
             {
+                if (callbacks.keysFromDisk.size > 0) {
+                    console.warn ('[ModelCache] Import from cached files failed, downloading again: ' + importError.message);
+                    this.RetryWithoutCachedFiles (files, settings, libraryModel, callbacks.keysFromDisk);
+                    return true;
+                }
                 this.SetUIState (WebsiteUIState.Intro);
                 let extensionStr = null;
                 if (importError.mainFile !== null) {
