@@ -1,8 +1,4 @@
-import { GetDomElementOuterWidth, SetDomElementOuterHeight, SetDomElementOuterWidth } from '../engine/viewer/domutils.js';
-import { NavigatorFilesPanel } from './navigatorfilespanel.js';
-import { NavigatorMaterialsPanel } from './navigatormaterialspanel.js';
 import { NavigatorMeshesPanel } from './navigatormeshespanel.js';
-import { PanelSet } from './panelset.js';
 
 export const SelectionType =
 {
@@ -34,73 +30,33 @@ export class Selection
         } else if (this.type === SelectionType.Mesh) {
             return this.meshInstanceId.IsEqual (rhs.meshInstanceId);
         }
+        return false;
     }
 }
 
+// Owns the parts tree and the current selection.
 export class Navigator
 {
-    constructor (mainDiv)
+    constructor (partsDiv)
     {
-        this.mainDiv = mainDiv;
-
-        this.panelSet = new PanelSet (mainDiv);
+        this.partsDiv = partsDiv;
         this.callbacks = null;
         this.selection = null;
         this.tempSelectedMeshId = null;
 
-        this.filesPanel = new NavigatorFilesPanel (this.panelSet.GetContentDiv ());
-        this.materialsPanel = new NavigatorMaterialsPanel (this.panelSet.GetContentDiv ());
-        this.meshesPanel = new NavigatorMeshesPanel (this.panelSet.GetContentDiv ());
-
-        this.panelSet.AddPanel (this.filesPanel);
-        this.panelSet.AddPanel (this.materialsPanel);
-        this.panelSet.AddPanel (this.meshesPanel);
-        this.panelSet.ShowPanel (this.meshesPanel);
-    }
-
-    IsPanelsVisible ()
-    {
-        return this.panelSet.IsPanelsVisible ();
-    }
-
-    ShowPanels (show)
-    {
-        this.panelSet.ShowPanels (show);
+        this.meshesPanel = new NavigatorMeshesPanel (this.partsDiv);
+        this.meshesPanel.Show (true);
     }
 
     Init (callbacks)
     {
         this.callbacks = callbacks;
 
-        this.panelSet.Init ({
-            onResizeRequested : () => {
-                this.callbacks.onResizeRequested ();
-            },
-            onShowHidePanels : (show) => {
-                this.callbacks.onShowHidePanels (show);
-            }
-        });
-
-        this.filesPanel.Init ({
-            onFileBrowseButtonClicked : () => {
-                this.callbacks.openFileBrowserDialog ();
-            }
-        });
-
-        this.materialsPanel.Init ({
-            onMaterialSelected : (materialIndex) => {
-                this.SetSelection (new Selection (SelectionType.Material, materialIndex));
-            },
+        this.meshesPanel.Init ({
             onMeshTemporarySelected : (meshInstanceId) => {
                 this.tempSelectedMeshId = meshInstanceId;
                 this.callbacks.onMeshSelectionChanged ();
             },
-            onMeshSelected : (meshInstanceId) => {
-                this.SetSelection (new Selection (SelectionType.Mesh, meshInstanceId));
-            }
-        });
-
-        this.meshesPanel.Init ({
             onMeshSelected : (meshId) => {
                 this.SetSelection (new Selection (SelectionType.Mesh, meshId));
             },
@@ -125,31 +81,13 @@ export class Navigator
         });
     }
 
-    GetWidth ()
+    Resize ()
     {
-        return GetDomElementOuterWidth (this.mainDiv);
-    }
-
-    SetWidth (width)
-    {
-        SetDomElementOuterWidth (this.mainDiv, width);
-    }
-
-    Resize (height)
-    {
-        SetDomElementOuterHeight (this.mainDiv, height);
-        this.panelSet.Resize ();
+        this.meshesPanel.Resize ();
     }
 
     FillTree (importResult)
     {
-        this.filesPanel.Fill (importResult);
-        if (importResult.missingFiles.length === 0) {
-            this.panelSet.SetPanelIcon (this.filesPanel, 'files');
-        } else {
-            this.panelSet.SetPanelIcon (this.filesPanel, 'missing_files');
-        }
-        this.materialsPanel.Fill (importResult);
         this.meshesPanel.Fill (importResult);
         this.OnSelectionChanged ();
     }
@@ -213,23 +151,9 @@ export class Navigator
     {
         function SetEntitySelection (navigator, selection, select)
         {
-            if (selection.type === SelectionType.Material) {
-                if (select && navigator.panelSet.IsPanelsVisible ()) {
-                    navigator.panelSet.ShowPanel (navigator.materialsPanel);
-                }
-                navigator.materialsPanel.SelectMaterialItem (selection.materialIndex, select);
-            } else if (selection.type === SelectionType.Mesh) {
-                if (select && navigator.panelSet.IsPanelsVisible ()) {
-                    navigator.panelSet.ShowPanel (navigator.meshesPanel);
-                }
+            if (selection.type === SelectionType.Mesh) {
                 navigator.meshesPanel.GetMeshItem (selection.meshInstanceId).SetSelected (select);
             }
-        }
-
-        function SetCurrentSelection (navigator, selection)
-        {
-            navigator.selection = selection;
-            navigator.OnSelectionChanged ();
         }
 
         let oldSelection = this.selection;
@@ -237,18 +161,18 @@ export class Navigator
             SetEntitySelection (this, oldSelection, false);
         }
 
-        SetCurrentSelection (this, selection);
+        this.selection = selection;
         this.tempSelectedMeshId = null;
 
         if (this.selection !== null) {
             if (oldSelection !== null && oldSelection.IsEqual (this.selection)) {
-                SetEntitySelection (this, this.selection, false);
-                SetCurrentSelection (this, null);
+                this.selection = null;
             } else {
                 SetEntitySelection (this, this.selection, true);
             }
         }
 
+        this.OnSelectionChanged ();
         this.callbacks.onMeshSelectionChanged ();
     }
 
@@ -256,31 +180,20 @@ export class Navigator
     {
         if (this.selection === null) {
             this.callbacks.onSelectionCleared ();
-        } else {
-            if (this.selection.type === SelectionType.Material) {
-                this.callbacks.onMaterialSelected (this.selection.materialIndex);
-            } else if (this.selection.type === SelectionType.Mesh) {
-                this.callbacks.onMeshSelected (this.selection.meshInstanceId);
-            }
+        } else if (this.selection.type === SelectionType.Material) {
+            this.callbacks.onMaterialSelected (this.selection.materialIndex);
+        } else if (this.selection.type === SelectionType.Mesh) {
+            this.callbacks.onMeshSelected (this.selection.meshInstanceId);
         }
         this.UpdatePanels ();
     }
 
     UpdatePanels ()
     {
-        let materialIndex = null;
         let meshInstanceId = null;
-        if (this.selection !== null) {
-            if (this.selection.type === SelectionType.Material) {
-                materialIndex = this.selection.materialIndex;
-            } else if (this.selection.type === SelectionType.Mesh) {
-                meshInstanceId = this.selection.meshInstanceId;
-            }
+        if (this.selection !== null && this.selection.type === SelectionType.Mesh) {
+            meshInstanceId = this.selection.meshInstanceId;
         }
-
-        let usedByMeshes = this.callbacks.getMeshesForMaterial (materialIndex);
-        this.materialsPanel.UpdateMeshList (usedByMeshes);
-
         let usedByMaterials = this.callbacks.getMaterialsForMesh (meshInstanceId);
         this.meshesPanel.UpdateMaterialList (usedByMaterials);
     }
@@ -302,7 +215,8 @@ export class Navigator
 
     Clear ()
     {
-        this.panelSet.Clear ();
+        this.meshesPanel.Clear ();
         this.selection = null;
+        this.tempSelectedMeshId = null;
     }
 }

@@ -1,4 +1,4 @@
-import { Coord3D, CoordDistance3D, SubCoord3D } from '../geometry/coord3d.js';
+import { AddCoord3D, Coord3D, CoordDistance3D, SubCoord3D } from '../geometry/coord3d.js';
 import { DegRad, Direction, IsEqual } from '../geometry/geometry.js';
 import { ColorComponentToFloat } from '../model/color.js';
 import { CreateHighlightMaterials, ShadingType } from '../threejs/threeutils.js';
@@ -36,6 +36,66 @@ export function GetDefaultCamera (direction)
         );
     }
     return null;
+}
+
+/**
+ * Standard view directions, named like the views of CAD programs.
+ * @enum
+ */
+export const StandardView =
+{
+    /** Looking at the front of the model. */
+    Front : 1,
+    /** Looking at the back of the model. */
+    Back : 2,
+    /** Looking at the left side of the model. */
+    Left : 3,
+    /** Looking at the right side of the model. */
+    Right : 4,
+    /** Looking down at the model. */
+    Top : 5,
+    /** Looking up at the model. */
+    Bottom : 6,
+    /** Looking at the front, right and top of the model. */
+    Isometric : 7
+};
+
+/**
+ * Returns the direction from the center to the eye and the up vector of a standard view.
+ * @param {StandardView} view The standard view.
+ * @param {Direction} upDirection The up direction of the model.
+ * @returns {{eyeDirection: Coord3D, up: Coord3D}}
+ */
+export function GetStandardViewDirections (view, upDirection)
+{
+    let isZUp = (upDirection === Direction.Z);
+    let up = isZUp ? new Coord3D (0.0, 0.0, 1.0) : new Coord3D (0.0, 1.0, 0.0);
+    let front = isZUp ? new Coord3D (0.0, -1.0, 0.0) : new Coord3D (0.0, 0.0, 1.0);
+    let right = new Coord3D (1.0, 0.0, 0.0);
+
+    let eyeDirection = null;
+    let viewUp = up.Clone ();
+    if (view === StandardView.Front) {
+        eyeDirection = front.Clone ();
+    } else if (view === StandardView.Back) {
+        eyeDirection = front.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Left) {
+        eyeDirection = right.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Right) {
+        eyeDirection = right.Clone ();
+    } else if (view === StandardView.Top) {
+        eyeDirection = up.Clone ();
+        viewUp = front.Clone ().MultiplyScalar (-1.0);
+    } else if (view === StandardView.Bottom) {
+        eyeDirection = up.Clone ().MultiplyScalar (-1.0);
+        viewUp = front.Clone ();
+    } else {
+        eyeDirection = AddCoord3D (AddCoord3D (front, right), up).Normalize ();
+    }
+    return {
+        eyeDirection : eyeDirection,
+        up : viewUp
+    };
 }
 
 export function TraverseThreeObject (object, processor)
@@ -343,6 +403,38 @@ export class Viewer
         this.navigation.MoveCamera (newCamera, animation ? this.settings.animationSteps : 0);
     }
 
+    /**
+     * Moves the camera to a standard view and fits the given sphere to the window.
+     * @param {StandardView} view The standard view.
+     * @param {THREE.Sphere} boundingSphere The sphere to fit.
+     * @param {boolean} animation Animate the camera movement.
+     */
+    SetStandardView (view, boundingSphere, animation)
+    {
+        if (boundingSphere === null) {
+            return;
+        }
+        let directions = GetStandardViewDirections (view, this.upVector.direction);
+        let center = new Coord3D (boundingSphere.center.x, boundingSphere.center.y, boundingSphere.center.z);
+        let oldCamera = this.navigation.GetCamera ();
+        let fieldOfView = oldCamera.fov / 2.0;
+        if (this.canvas.width < this.canvas.height) {
+            fieldOfView = fieldOfView * this.canvas.width / this.canvas.height;
+        }
+        let distance = boundingSphere.radius / Math.sin (fieldOfView * DegRad);
+        if (IsEqual (distance, 0.0)) {
+            distance = 1.0;
+        }
+        let newCamera = new Camera (
+            center.Clone ().Offset (directions.eyeDirection, distance),
+            center,
+            directions.up,
+            oldCamera.fov
+        );
+        this.navigation.MoveCamera (newCamera, animation ? this.settings.animationSteps : 0);
+        this.Render ();
+    }
+
     AdjustClippingPlanes ()
     {
         let boundingSphere = this.GetBoundingSphere ((meshUserData) => {
@@ -397,6 +489,15 @@ export class Viewer
         let animationSteps = animate ? this.settings.animationSteps : 0;
         this.navigation.MoveCamera (newCamera, animationSteps);
         this.Render ();
+    }
+
+    /**
+     * Returns the up direction of the camera.
+     * @returns {Direction}
+     */
+    GetUpDirection ()
+    {
+        return this.upVector.direction;
     }
 
     FlipUpVector ()

@@ -3,8 +3,10 @@ import { InputFilesFromFileObjects, InputFilesFromUrls } from '../engine/import/
 import { ImportErrorCode, ImportSettings } from '../engine/import/importer.js';
 import { NavigationMode, ProjectionMode } from '../engine/viewer/camera.js';
 import { RGBColor } from '../engine/model/color.js';
-import { Viewer } from '../engine/viewer/viewer.js';
+import { StandardView, Viewer } from '../engine/viewer/viewer.js';
 import { AddDiv, AddDomElement, ShowDomElement, SetDomElementOuterHeight, CreateDomElement, GetDomElementOuterWidth, ClearDomElement } from '../engine/viewer/domutils.js';
+import { FloatingPanelHost } from './floatingpanel.js';
+import { NavigatorFilesPanel } from './navigatorfilespanel.js';
 import { CallApi, GetModelLink } from './apiclient.js';
 import { CalculatePopupPositionToScreen, ShowListPopup, ShowMessageDialog } from './dialogs.js';
 import { HandleEvent } from './eventhandler.js';
@@ -18,7 +20,8 @@ import { ThreeModelLoaderUI } from './threemodelloaderui.js';
 import { Toolbar } from './toolbar.js';
 import { DownloadModel, ShowExportDialog } from './exportdialog.js';
 import { ShowSnapshotDialog } from './snapshotdialog.js';
-import { AddCopyButton, AddSvgIconElement, AddTextDiv, GetFilesFromDataTransfer, InstallTooltip, IsSmallWidth } from './utils.js';
+import { AddCopyButton, AddSvgIconElement, AddTextDiv, GetFilesFromDataTransfer, InstallTooltip, SetSvgIconImageElement } from './utils.js';
+import { ShowMenuBelowElement } from './menu.js';
 import { ShowOpenUrlDialog } from './openurldialog.js';
 import { ShowSharingDialog } from './sharingdialog.js';
 import { ShowModelLinkDialog, ShowModelShareDialog } from './modelsharedialog.js';
@@ -28,7 +31,6 @@ import { Direction } from '../engine/geometry/geometry.js';
 import { CookieGetBoolVal, CookieSetBoolVal } from './cookiehandler.js';
 import { MeasureTool } from './measuretool.js';
 import { CloseAllDialogs } from './dialog.js';
-import { CreateVerticalSplitter } from './splitter.js';
 import { EnumeratePlugins, PluginType } from './pluginregistry.js';
 import { EnvironmentSettings } from '../engine/viewer/shadingmodel.js';
 import { SectionSettings } from '../engine/viewer/sectionmodel.js';
@@ -47,141 +49,36 @@ const WebsiteUIState =
 
 class WebsiteLayouter
 {
-    constructor (parameters, navigator, sidebar, viewer, measureTool)
+    constructor (parameters, panelHost, viewer, measureTool)
     {
         this.parameters = parameters;
-        this.navigator = navigator;
-        this.sidebar = sidebar;
+        this.panelHost = panelHost;
         this.viewer = viewer;
         this.measureTool = measureTool;
-        this.limits = {
-            minPanelWidth : 290,
-            minCanvasWidth : 100
-        };
     }
 
     Init ()
     {
-        this.InstallSplitter (this.parameters.navigatorSplitterDiv, this.parameters.navigatorDiv, (originalWidth, xDiff) => {
-            let newWidth = originalWidth + xDiff;
-            this.OnSplitterDragged (newWidth - this.navigator.GetWidth (), 0);
-        });
-
-        this.InstallSplitter (this.parameters.sidebarSplitterDiv, this.parameters.sidebarDiv, (originalWidth, xDiff) => {
-            let newWidth = originalWidth - xDiff;
-            this.OnSplitterDragged (0, newWidth - this.sidebar.GetWidth ());
-        });
-
         this.Resize ();
     }
 
-    InstallSplitter (splitterDiv, resizedDiv, onSplit)
-    {
-        let originalWidth = null;
-        CreateVerticalSplitter (splitterDiv, {
-            onSplitStart : () => {
-                originalWidth = GetDomElementOuterWidth (resizedDiv);
-            },
-            onSplit : (xDiff) => {
-                onSplit (originalWidth, xDiff);
-            }
-        });
-    }
-
-    OnSplitterDragged (leftDiff, rightDiff)
-    {
-        let windowWidth = window.innerWidth;
-
-        let navigatorWidth = this.navigator.GetWidth ();
-        let sidebarWidth = this.sidebar.GetWidth ();
-
-        let leftWidth = GetDomElementOuterWidth (this.parameters.leftContainerDiv);
-        let rightWidth = GetDomElementOuterWidth (this.parameters.rightContainerDiv);
-
-        let newLeftWidth = leftWidth + leftDiff;
-        let newRightWidth = rightWidth + rightDiff;
-        let contentNewWidth = windowWidth - newLeftWidth - newRightWidth;
-
-        let isNavigatorVisible = this.navigator.IsPanelsVisible ();
-        let isSidebarVisible = this.sidebar.IsPanelsVisible ();
-
-        if (isNavigatorVisible && newLeftWidth < this.limits.minPanelWidth) {
-            newLeftWidth = this.limits.minPanelWidth;
-        }
-
-        if (isSidebarVisible && newRightWidth < this.limits.minPanelWidth) {
-            newRightWidth = this.limits.minPanelWidth;
-        }
-
-        if (contentNewWidth < this.limits.minCanvasWidth) {
-            if (leftDiff > 0) {
-                newLeftWidth = windowWidth - newRightWidth - this.limits.minCanvasWidth;
-            } else if (rightDiff > 0) {
-                newRightWidth = windowWidth - newLeftWidth - this.limits.minCanvasWidth;
-            }
-        }
-
-        if (isNavigatorVisible) {
-            let newNavigatorWidth = navigatorWidth + (newLeftWidth - leftWidth);
-            this.navigator.SetWidth (newNavigatorWidth);
-        }
-        if (isSidebarVisible) {
-            let newSidebarWidth = sidebarWidth + (newRightWidth - rightWidth);
-            this.sidebar.SetWidth (newSidebarWidth);
-        }
-
-        this.Resize ();
-    }
-
+    // The 3D view always fills the window below the top bar, next to the tool rail.
+    // Floating panels sit on top of it, so opening one never changes the view size.
     Resize ()
     {
         let windowWidth = window.innerWidth;
         let windowHeight = window.innerHeight;
         let headerHeight = this.parameters.headerDiv.offsetHeight;
+        let railWidth = GetDomElementOuterWidth (this.parameters.toolRailDiv);
 
-        let leftWidth = 0;
-        let rightWidth = 0;
-        let safetyMargin = 0;
-        if (!IsSmallWidth ()) {
-            leftWidth = GetDomElementOuterWidth (this.parameters.leftContainerDiv);
-            rightWidth = GetDomElementOuterWidth (this.parameters.rightContainerDiv);
-            safetyMargin = 1;
-        }
-
-        let contentWidth = windowWidth - leftWidth - rightWidth;
+        let contentWidth = windowWidth - railWidth;
         let contentHeight = windowHeight - headerHeight;
 
-        if (contentWidth < this.limits.minCanvasWidth) {
-            let neededIncrease = this.limits.minCanvasWidth - contentWidth;
-
-            let isNavigatorVisible = this.navigator.IsPanelsVisible ();
-            let isSidebarVisible = this.sidebar.IsPanelsVisible ();
-
-            if (neededIncrease > 0 && isNavigatorVisible) {
-                let navigatorDecrease = Math.min (neededIncrease, leftWidth - this.limits.minPanelWidth);
-                this.navigator.SetWidth (this.navigator.GetWidth () - navigatorDecrease);
-                neededIncrease = neededIncrease - navigatorDecrease;
-            }
-
-            if (neededIncrease > 0 && isSidebarVisible) {
-                let sidebarDecrease = Math.min (neededIncrease, rightWidth - this.limits.minPanelWidth);
-                this.sidebar.SetWidth (this.sidebar.GetWidth () - sidebarDecrease);
-            }
-
-            leftWidth = GetDomElementOuterWidth (this.parameters.leftContainerDiv);
-            rightWidth = GetDomElementOuterWidth (this.parameters.rightContainerDiv);
-            contentWidth = windowWidth - leftWidth - rightWidth;
-        }
-
-        this.navigator.Resize (contentHeight);
-        SetDomElementOuterHeight (this.parameters.navigatorSplitterDiv, contentHeight);
-
-        this.sidebar.Resize (contentHeight);
-        SetDomElementOuterHeight (this.parameters.sidebarSplitterDiv, contentHeight);
-
+        SetDomElementOuterHeight (this.parameters.mainDiv, contentHeight);
         SetDomElementOuterHeight (this.parameters.introDiv, contentHeight);
-        this.viewer.Resize (contentWidth - safetyMargin, contentHeight);
+        this.viewer.Resize (contentWidth, contentHeight);
 
+        this.panelHost.Resize ();
         this.measureTool.Resize ();
     }
 }
@@ -279,19 +176,24 @@ export class Website
         this.viewer = new Viewer ();
         this.measureTool = new MeasureTool (this.viewer, this.settings);
         this.componentDragController = new ComponentDragController (this.viewer);
-        this.componentDragToolButton = null;
         this.sectionSettings = new SectionSettings ();
-        this.sectionToolButton = null;
         this.sectionViewPanel = null;
+        this.sectionPreviousSettings = null;
         this.hashHandler = new HashHandler ();
         this.toolbar = new Toolbar (this.parameters.toolbarDiv);
-        this.navigator = new Navigator (this.parameters.navigatorDiv);
-        this.sidebar = new Sidebar (this.parameters.sidebarDiv, this.settings);
+        this.toolbarRight = new Toolbar (this.parameters.toolbarRightDiv);
+        this.panelHost = new FloatingPanelHost (this.parameters.toolRailDiv, this.parameters.floatingPanelHostDiv);
+        this.CreateFloatingPanels ();
+        this.navigator = new Navigator (this.panelHost.GetPanel ('parts').GetBodyDiv ());
+        let propertiesDiv = this.panelHost.GetPanel ('properties').GetBodyDiv ();
+        this.sidebar = new Sidebar (AddDiv (propertiesDiv, 'ov_properties_details'), this.panelHost.GetPanel ('settings').GetBodyDiv (), this.settings);
+        this.filesPanel = new NavigatorFilesPanel (AddDiv (propertiesDiv, 'ov_properties_files'));
+        this.filesPanel.Show (true);
         this.modelLoaderUI = new ThreeModelLoaderUI ();
         this.themeHandler = new ThemeHandler ();
         this.highlightColor = new RGBColor (142, 201, 240);
         this.uiState = WebsiteUIState.Undefined;
-        this.layouter = new WebsiteLayouter (this.parameters, this.navigator, this.sidebar, this.viewer, this.measureTool);
+        this.layouter = new WebsiteLayouter (this.parameters, this.panelHost, this.viewer, this.measureTool);
         this.model = null;
         this.account = null;
         this.accountPromise = null;
@@ -376,7 +278,6 @@ export class Website
             ShowDomElement (this.parameters.headerDiv, true);
             ShowDomElement (this.parameters.mainDiv, true);
             ShowOnlyOnModelElements (true);
-            this.UpdatePanelsVisibility ();
         } else if (this.uiState === WebsiteUIState.Loading) {
             ShowDomElement (this.parameters.introDiv, false);
             ShowDomElement (this.parameters.headerDiv, true);
@@ -397,17 +298,18 @@ export class Website
 
         this.parameters.fileNameDiv.innerHTML = '';
 
+        this.panelHost.Close ();
         this.navigator.Clear ();
         this.sidebar.Clear ();
+        this.filesPanel.Clear ();
 
         this.measureTool.SetActive (false);
         this.SetComponentDragMode (false);
         this.viewer.ResetComponentTranslations ();
+        this.UpdateMoveButton ();
         this.sectionSettings = new SectionSettings ();
         this.viewer.SetSectionSettings (this.sectionSettings);
-        if (this.sectionToolButton !== null) {
-            this.sectionToolButton.SetSelected (false);
-        }
+        this.UpdateSectionButton ();
     }
 
     OnModelLoaded (importResult, threeObject)
@@ -418,6 +320,7 @@ export class Website
         this.viewer.SetUpVector (Direction.Y, false);
         this.ResetSectionSettingsForModel ();
         this.navigator.FillTree (importResult);
+        this.filesPanel.Fill (importResult);
         this.sidebar.UpdateControlsVisibility ();
         this.FitModelToWindow (true);
     }
@@ -461,6 +364,7 @@ export class Website
     OnModelDragMouseUp ()
     {
         this.componentDragController.OnMouseUp ();
+        this.UpdateMoveButton ();
     }
 
     OnModelDragMouseLeave ()
@@ -908,9 +812,7 @@ export class Website
         this.sectionSettings = CreateDefaultSectionSettings (boundingBox);
         this.sectionSettings.enabled = false;
         this.viewer.SetSectionSettings (this.sectionSettings);
-        if (this.sectionToolButton !== null) {
-            this.sectionToolButton.SetSelected (false);
-        }
+        this.UpdateSectionButton ();
     }
 
     GetVisibleModelBoundingBox ()
@@ -925,13 +827,18 @@ export class Website
 
     HasActiveSectionView ()
     {
-        return this.sectionSettings.HasActivePlane ();
+        return this.sectionSettings.enabled && this.sectionSettings.HasActivePlane ();
     }
 
-    ShowSectionViewPanel ()
+    UpdateSectionButton ()
     {
-        let previousSettings = this.sectionSettings.Clone ();
-        let panelDiv = this.sidebar.ShowTemporaryPanel ();
+        this.panelHost.GetButton ('section').SetActive (this.HasActiveSectionView ());
+    }
+
+    OpenSectionViewPanel (panel)
+    {
+        this.navigator.SetSelection (null);
+        this.sectionPreviousSettings = this.sectionSettings.Clone ();
         let previewSettings = this.sectionSettings.Clone ();
         previewSettings.enabled = true;
         previewSettings.usePartColorCaps = false;
@@ -947,7 +854,18 @@ export class Website
             previewSettings.planes[0].enabled = true;
         }
 
-        this.sectionViewPanel = new SectionViewPanel (panelDiv, previewSettings, this.GetVisibleModelBoundingBox (), {
+        let bodyDiv = panel.GetBodyDiv ();
+        ClearDomElement (bodyDiv);
+        let sectionDiv = AddDiv (bodyDiv, 'ov_section_panel');
+        if (this.HasActiveSectionView ()) {
+            let turnOffButton = AddDiv (bodyDiv, 'ov_button outline ov_floating_panel_wide_button', Loc ('Turn off section view'));
+            turnOffButton.addEventListener ('click', () => {
+                this.DisableSectionView ();
+            });
+        }
+
+        this.viewer.SetSectionSettings (previewSettings);
+        this.sectionViewPanel = new SectionViewPanel (sectionDiv, previewSettings, this.GetVisibleModelBoundingBox (), {
             onPreview : (settings) => {
                 let previewSettings = settings.Clone ();
                 previewSettings.usePartColorCaps = false;
@@ -955,71 +873,119 @@ export class Website
                 this.viewer.SetSectionSettings (previewSettings);
             },
             onApply : (settings) => {
+                this.sectionViewPanel = null;
                 this.sectionSettings = settings.Clone ();
                 this.sectionSettings.usePartColorCaps = true;
                 this.sectionSettings.showPlaneOverlays = false;
                 this.viewer.SetSectionSettings (this.sectionSettings);
-                this.sidebar.CloseTemporaryPanel ();
-                this.sectionViewPanel = null;
-                this.sectionToolButton.SetSelected (this.HasActiveSectionView ());
+                this.panelHost.Close ();
             },
             onCancel : () => {
-                this.sectionSettings = previousSettings.Clone ();
-                this.sectionSettings.showPlaneOverlays = false;
-                this.viewer.SetSectionSettings (this.sectionSettings);
-                this.sidebar.CloseTemporaryPanel ();
-                this.sectionViewPanel = null;
-                this.sectionToolButton.SetSelected (this.HasActiveSectionView ());
+                this.panelHost.Close ();
             }
         });
-        requestAnimationFrame (() => {
-            this.layouter.Resize ();
-            this.viewer.Render ();
-        });
+    }
+
+    // Closing the panel without applying keeps the section view that was there before.
+    CloseSectionViewPanel ()
+    {
+        if (this.sectionViewPanel !== null) {
+            this.sectionViewPanel = null;
+            this.sectionSettings = this.sectionPreviousSettings.Clone ();
+            this.sectionSettings.showPlaneOverlays = false;
+            this.viewer.SetSectionSettings (this.sectionSettings);
+        }
+        this.sectionPreviousSettings = null;
+        this.UpdateSectionButton ();
     }
 
     DisableSectionView ()
     {
-        this.sidebar.CloseTemporaryPanel ();
         this.sectionViewPanel = null;
         this.sectionSettings.enabled = false;
         this.sectionSettings.showPlaneOverlays = false;
         this.viewer.SetSectionSettings (this.sectionSettings);
-        if (this.sectionToolButton !== null) {
-            this.sectionToolButton.SetSelected (false);
-        }
-    }
-
-    CloseSectionViewPanelForTool ()
-    {
-        if (this.sectionViewPanel === null) {
-            return;
-        }
-        this.sidebar.CloseTemporaryPanel ();
-        this.sectionViewPanel = null;
-        this.sectionSettings.showPlaneOverlays = false;
-        this.viewer.SetSectionSettings (this.sectionSettings);
-        if (this.sectionToolButton !== null) {
-            this.sectionToolButton.SetSelected (this.HasActiveSectionView ());
-        }
+        this.panelHost.Close ();
+        this.UpdateSectionButton ();
     }
 
     SetComponentDragMode (isActive)
     {
         if (isActive) {
-            this.measureTool.SetActive (false);
-            this.CloseSectionViewPanelForTool ();
             this.navigator.SetSelection (null);
         }
         this.componentDragController.SetActive (isActive);
-        if (this.componentDragToolButton !== null) {
-            this.componentDragToolButton.SetSelected (isActive);
-        }
     }
 
     ResetComponentPositions ()
     {
         this.componentDragController.Reset ();
+        this.UpdateMoveButton ();
+    }
+
+    UpdateMoveButton ()
+    {
+        this.panelHost.GetButton ('move').SetActive (this.viewer.HasComponentTranslations ());
+    }
+
+    CreateFloatingPanels ()
+    {
+        this.panelHost.AddPanel ('parts', 'meshes', Loc ('Parts'), {
+            onResize : () => {
+                this.navigator.Resize ();
+            }
+        });
+        this.panelHost.AddSeparator ();
+        this.panelHost.AddPanel ('section', 'sectionView', Loc ('Section View'), {
+            onOpen : (panel) => {
+                this.OpenSectionViewPanel (panel);
+            },
+            onClose : () => {
+                this.CloseSectionViewPanel ();
+            }
+        });
+
+        let measurePanel = this.panelHost.AddPanel ('measure', 'measure', Loc ('Measure'), {
+            onOpen : () => {
+                HandleEvent ('measure_tool_activated', 'on');
+                this.navigator.SetSelection (null);
+                this.measureTool.SetActive (true);
+            },
+            onClose : () => {
+                HandleEvent ('measure_tool_activated', 'off');
+                this.measureTool.SetActive (false);
+            }
+        });
+        AddDiv (measurePanel.GetBodyDiv (), 'ov_floating_panel_text', Loc ('Click two points on the model. The distance between them, and the angle and distance of the two faces, appear at the top of the view.'));
+        this.measureTool.SetButton ({
+            SetSelected : () => {}
+        });
+
+        let movePanel = this.panelHost.AddPanel ('move', 'drag_components', Loc ('Move Parts'), {
+            onOpen : () => {
+                this.SetComponentDragMode (true);
+            },
+            onClose : () => {
+                this.SetComponentDragMode (false);
+            }
+        });
+        AddDiv (movePanel.GetBodyDiv (), 'ov_floating_panel_text', Loc ('Drag a part to move it. The view rotates when you drag the background.'));
+        let resetButton = AddDiv (movePanel.GetBodyDiv (), 'ov_button outline ov_floating_panel_wide_button', Loc ('Reset part positions'));
+        resetButton.addEventListener ('click', () => {
+            this.ResetComponentPositions ();
+        });
+
+        this.panelHost.AddSeparator ();
+        this.panelHost.AddPanel ('properties', 'details', Loc ('Properties'), {
+            onResize : () => {
+                this.sidebar.ResizeDetails ();
+            }
+        });
+        this.panelHost.AddPanel ('settings', 'settings', Loc ('Settings'), {
+            onResize : () => {
+                this.sidebar.ResizeSettings ();
+            }
+        });
     }
 
     UpdateEnvironmentMap ()
@@ -1070,12 +1036,158 @@ export class Website
         this.UpdateEnvironmentMap ();
     }
 
+    GetStandardViewItems ()
+    {
+        let views = [
+            [StandardView.Front, Loc ('Front'), '1'],
+            [StandardView.Back, Loc ('Back'), '2'],
+            [StandardView.Left, Loc ('Left'), '3'],
+            [StandardView.Right, Loc ('Right'), '4'],
+            [StandardView.Top, Loc ('Top'), '5'],
+            [StandardView.Bottom, Loc ('Bottom'), '6'],
+            [StandardView.Isometric, Loc ('Isometric'), '7']
+        ];
+        return views.map ((view) => {
+            return {
+                name : view[1],
+                shortcut : view[2],
+                onClick : () => {
+                    this.SetStandardView (view[0]);
+                }
+            };
+        });
+    }
+
+    GetDisplayModeItems ()
+    {
+        let showEdges = this.settings.edgeSettings.showEdges;
+        return [
+            {
+                name : Loc ('Shaded with edges'),
+                checked : showEdges,
+                onClick : () => {
+                    this.SetShowEdges (true);
+                }
+            },
+            {
+                name : Loc ('Shaded'),
+                checked : !showEdges,
+                onClick : () => {
+                    this.SetShowEdges (false);
+                }
+            }
+        ];
+    }
+
+    GetViewSettingsItems ()
+    {
+        let isPerspective = (this.cameraSettings.projectionMode === ProjectionMode.Perspective);
+        let isFixedUp = (this.cameraSettings.navigationMode === NavigationMode.FixedUpVector);
+        let upDirection = this.viewer.GetUpDirection ();
+        return [
+            {
+                name : Loc ('Perspective'),
+                checked : isPerspective,
+                onClick : () => {
+                    this.SetProjectionMode (ProjectionMode.Perspective);
+                }
+            },
+            {
+                name : Loc ('Orthographic'),
+                checked : !isPerspective,
+                onClick : () => {
+                    this.SetProjectionMode (ProjectionMode.Orthographic);
+                }
+            },
+            { separator : true },
+            {
+                name : Loc ('Keep the up direction'),
+                checked : isFixedUp,
+                onClick : () => {
+                    this.SetNavigationMode (NavigationMode.FixedUpVector);
+                }
+            },
+            {
+                name : Loc ('Rotate freely'),
+                checked : !isFixedUp,
+                onClick : () => {
+                    this.SetNavigationMode (NavigationMode.FreeOrbit);
+                }
+            },
+            { separator : true },
+            {
+                name : Loc ('Y axis up'),
+                checked : upDirection === Direction.Y,
+                onClick : () => {
+                    this.viewer.SetUpVector (Direction.Y, true);
+                }
+            },
+            {
+                name : Loc ('Z axis up'),
+                checked : upDirection === Direction.Z,
+                onClick : () => {
+                    this.viewer.SetUpVector (Direction.Z, true);
+                }
+            },
+            {
+                name : Loc ('Flip up direction'),
+                icon : 'flip',
+                onClick : () => {
+                    this.viewer.FlipUpVector ();
+                }
+            }
+        ];
+    }
+
+    SetStandardView (view)
+    {
+        if (!this.HasLoadedModel ()) {
+            return;
+        }
+        let boundingSphere = this.viewer.GetBoundingSphere ((meshUserData) => {
+            return this.navigator.IsMeshVisible (meshUserData.originalMeshInstance.id);
+        });
+        this.viewer.SetStandardView (view, boundingSphere, true);
+    }
+
+    SetShowEdges (showEdges)
+    {
+        this.settings.edgeSettings.showEdges = showEdges;
+        this.sidebar.UpdateControlsStatus ();
+        HandleEvent ('edge_display_changed', showEdges ? 'on' : 'off');
+        this.UpdateEdgeDisplay ();
+    }
+
+    SetProjectionMode (projectionMode)
+    {
+        this.cameraSettings.projectionMode = projectionMode;
+        this.cameraSettings.SaveToCookies ();
+        this.viewer.SetProjectionMode (projectionMode);
+        this.sidebar.UpdateControlsVisibility ();
+    }
+
+    SetNavigationMode (navigationMode)
+    {
+        this.cameraSettings.navigationMode = navigationMode;
+        this.cameraSettings.SaveToCookies ();
+        this.viewer.SetNavigationMode (navigationMode);
+    }
+
+    ToggleFullscreen ()
+    {
+        if (document.fullscreenElement) {
+            document.exitFullscreen ();
+        } else if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen ();
+        }
+    }
+
     InitToolbar ()
     {
         function AddButton (toolbar, imageName, imageTitle, classNames, onClick)
         {
             let button = toolbar.AddImageButton (imageName, imageTitle, () => {
-                onClick ();
+                onClick (button);
             });
             for (let className of classNames) {
                 button.AddClass (className);
@@ -1083,151 +1195,65 @@ export class Website
             return button;
         }
 
-        function AddPushButton (toolbar, imageName, imageTitle, classNames, onClick)
+        function AddMenuButton (toolbar, imageName, imageTitle, classNames, getItems)
         {
-            let button = toolbar.AddImagePushButton (imageName, imageTitle, false, (isSelected) => {
-                onClick (isSelected);
-            });
-            for (let className of classNames) {
-                button.AddClass (className);
-            }
-            return button;
-        }
-
-        function AddRadioButton (toolbar, imageNames, imageTitles, selectedIndex, classNames, onClick)
-        {
-            let imageData = [];
-            for (let i = 0; i < imageNames.length; i++) {
-                let imageName = imageNames[i];
-                let imageTitle = imageTitles[i];
-                imageData.push ({
-                    image : imageName,
-                    title : imageTitle
+            let button = AddButton (toolbar, imageName, imageTitle, classNames, () => {
+                button.SetSelected (true);
+                let menu = ShowMenuBelowElement (button.buttonDiv, getItems ());
+                menu.SetCloseHandler (() => {
+                    button.SetSelected (false);
                 });
-            }
-            let buttons = toolbar.AddImageRadioButton (imageData, selectedIndex, (buttonIndex) => {
-                onClick (buttonIndex);
             });
-            for (let className of classNames) {
-                for (let button of buttons) {
-                    button.AddClass (className);
-                }
-            }
+            button.AddClass ('menu');
+            AddSvgIconElement (button.buttonDiv, 'caret_down', 'ov_toolbar_caret');
+            return button;
         }
 
-        function AddSeparator (toolbar, classNames)
-        {
-            let separator = toolbar.AddSeparator ();
-            if (classNames !== null) {
-                for (let className of classNames) {
-                    separator.classList.add (className);
-                }
-            }
-        }
-
-        let navigationModeIndex = (this.cameraSettings.navigationMode === NavigationMode.FixedUpVector ? 0 : 1);
-        let projectionModeIndex = (this.cameraSettings.projectionMode === ProjectionMode.Perspective ? 0 : 1);
-
-        AddButton (this.toolbar, 'open', Loc ('Open from your device'), [], () => {
-            this.OpenFileBrowserDialog ();
+        AddButton (this.toolbar, 'home', Loc ('Home view'), ['only_on_model'], () => {
+            this.SetStandardView (StandardView.Isometric);
         });
-        AddButton (this.toolbar, 'open_url', Loc ('Open from url'), [], () => {
-            ShowOpenUrlDialog ((urls) => {
-                if (urls.length > 0) {
-                    this.hashHandler.SetModelFilesToHash (urls);
-                }
-            });
-        });
-        AddSeparator (this.toolbar, ['only_on_model']);
-        AddButton (this.toolbar, 'fit', Loc ('Fit model to window'), ['only_on_model'], () => {
+        AddButton (this.toolbar, 'fit', Loc ('Zoom to fit'), ['only_on_model'], () => {
             this.FitModelToWindow (false);
         });
-        AddButton (this.toolbar, 'up_y', Loc ('Set Y axis as up vector'), ['only_on_model'], () => {
-            this.viewer.SetUpVector (Direction.Y, true);
+        AddMenuButton (this.toolbar, 'views', Loc ('Views'), ['only_on_model', 'only_full_width'], () => {
+            return this.GetStandardViewItems ();
         });
-        AddButton (this.toolbar, 'up_z', Loc ('Set Z axis as up vector'), ['only_on_model'], () => {
-            this.viewer.SetUpVector (Direction.Z, true);
+        AddMenuButton (this.toolbar, 'display_mode', Loc ('Display'), ['only_on_model', 'only_full_width'], () => {
+            return this.GetDisplayModeItems ();
         });
-        AddButton (this.toolbar, 'flip', Loc ('Flip up vector'), ['only_on_model'], () => {
-            this.viewer.FlipUpVector ();
+        AddMenuButton (this.toolbar, 'view_settings', Loc ('View settings'), ['only_on_model', 'only_full_width'], () => {
+            return this.GetViewSettingsItems ();
         });
-        AddSeparator (this.toolbar, ['only_full_width', 'only_on_model']);
-        AddRadioButton (this.toolbar, ['fix_up_on', 'fix_up_off'], [Loc ('Fixed up vector'), Loc ('Free orbit')], navigationModeIndex, ['only_full_width', 'only_on_model'], (buttonIndex) => {
-            if (buttonIndex === 0) {
-                this.cameraSettings.navigationMode = NavigationMode.FixedUpVector;
-            } else if (buttonIndex === 1) {
-                this.cameraSettings.navigationMode = NavigationMode.FreeOrbit;
-            }
-            this.cameraSettings.SaveToCookies ();
-            this.viewer.SetNavigationMode (this.cameraSettings.navigationMode);
+        AddMenuButton (this.toolbar, 'views', Loc ('View'), ['only_on_model', 'only_small_width'], () => {
+            return [
+                ...this.GetStandardViewItems (),
+                { separator : true },
+                ...this.GetDisplayModeItems (),
+                { separator : true },
+                ...this.GetViewSettingsItems ()
+            ];
         });
-        AddSeparator (this.toolbar, ['only_full_width', 'only_on_model']);
-        AddRadioButton (this.toolbar, ['camera_perspective', 'camera_orthographic'], [Loc ('Perspective camera'), Loc ('Orthographic camera')], projectionModeIndex, ['only_full_width', 'only_on_model'], (buttonIndex) => {
-            if (buttonIndex === 0) {
-                this.cameraSettings.projectionMode = ProjectionMode.Perspective;
-            } else if (buttonIndex === 1) {
-                this.cameraSettings.projectionMode = ProjectionMode.Orthographic;
-            }
-            this.cameraSettings.SaveToCookies ();
-            this.viewer.SetProjectionMode (this.cameraSettings.projectionMode);
-            this.sidebar.UpdateControlsVisibility ();
+        let fullscreenButton = AddButton (this.toolbar, 'fullscreen', Loc ('Full screen'), ['only_on_model'], () => {
+            this.ToggleFullscreen ();
         });
-        AddSeparator (this.toolbar, ['only_full_width', 'only_on_model']);
-        let measureToolButton = AddPushButton (this.toolbar, 'measure', Loc ('Measure'), ['only_full_width', 'only_on_model'], (isSelected) => {
-            HandleEvent ('measure_tool_activated', isSelected ? 'on' : 'off');
-            if (isSelected) {
-                this.SetComponentDragMode (false);
-            }
-            this.navigator.SetSelection (null);
-            this.measureTool.SetActive (isSelected);
-        });
-        this.measureTool.SetButton (measureToolButton);
-        AddSeparator (this.toolbar, ['only_on_model']);
-        this.componentDragToolButton = AddPushButton (this.toolbar, 'drag_components', Loc ('Drag Components'), ['only_on_model'], (isSelected) => {
-            this.SetComponentDragMode (isSelected);
-        });
-        AddButton (this.toolbar, 'reset_components', Loc ('Reset Component Positions'), ['only_on_model'], () => {
-            this.ResetComponentPositions ();
-        });
-        AddSeparator (this.toolbar, ['only_on_model']);
-        this.sectionToolButton = AddPushButton (this.toolbar, 'sectionView', Loc ('Section View'), ['only_on_model'], (isSelected) => {
-            if (isSelected) {
-                this.SetComponentDragMode (false);
-                this.navigator.SetSelection (null);
-                this.measureTool.SetActive (false);
-                this.ShowSectionViewPanel ();
-            } else {
-                this.DisableSectionView ();
-            }
-        });
-        AddSeparator (this.toolbar, ['only_on_model']);
-        AddButton (this.toolbar, 'download', Loc ('Download'), ['only_full_width', 'only_on_model'], () => {
-            HandleEvent ('model_downloaded', '');
-            let importer = this.modelLoaderUI.GetImporter ();
-            DownloadModel (importer);
-        });
-        AddButton (this.toolbar, 'export', Loc ('Export'), ['only_full_width', 'only_on_model'], () => {
-            ShowExportDialog (this.model, this.viewer, {
-                isMeshVisible : (meshInstanceId) => {
-                    return this.navigator.IsMeshVisible (meshInstanceId);
-                }
-            });
-        });
-        AddButton (this.toolbar, 'share', Loc ('Share'), ['only_full_width', 'only_on_model'], () => {
-            this.ShowSharing ();
-        });
-        AddSeparator (this.toolbar, ['only_full_width', 'only_on_model']);
-        AddButton (this.toolbar, 'snapshot', Loc ('Create snapshot'), ['only_full_width', 'only_on_model'], () => {
-            ShowSnapshotDialog (this.viewer);
+        document.addEventListener ('fullscreenchange', () => {
+            let isFullscreen = (document.fullscreenElement !== null);
+            SetSvgIconImageElement (fullscreenButton.buttonImg, isFullscreen ? 'fullscreen_exit' : 'fullscreen');
+            fullscreenButton.SetSelected (isFullscreen);
         });
 
+        let pluginExportItems = [];
         EnumeratePlugins (PluginType.Toolbar, (plugin) => {
             plugin.registerButtons ({
                 createSeparator : (classNames) => {
-                    AddSeparator (this.toolbar, classNames);
+                    pluginExportItems.push ({ separator : true });
                 },
                 createButton : (icon, title, classNames, onClick) => {
-                    AddButton (this.toolbar, icon, title, classNames, onClick);
+                    pluginExportItems.push ({
+                        name : title,
+                        icon : icon,
+                        onClick : onClick
+                    });
                 },
                 getModel : () => {
                     return this.model;
@@ -1235,22 +1261,101 @@ export class Website
             });
         });
 
-        let selectedTheme = (this.settings.themeId === Theme.Light ? 1 : 0);
-        AddRadioButton (this.toolbar, ['dark_mode', 'light_mode'], [Loc ('Dark mode'), Loc ('Light mode')], selectedTheme, ['align_right'], (buttonIndex) => {
-            if (buttonIndex === 0) {
-                this.settings.themeId = Theme.Dark;
-            } else if (buttonIndex === 1) {
-                this.settings.themeId = Theme.Light;
-            }
-            HandleEvent ('theme_changed', this.settings.themeId === Theme.Light ? 'light' : 'dark');
-            this.SwitchTheme (this.settings.themeId, true);
+        AddMenuButton (this.toolbarRight, 'open', Loc ('Open'), [], () => {
+            return [
+                {
+                    name : Loc ('Open files'),
+                    icon : 'open',
+                    onClick : () => {
+                        this.OpenFileBrowserDialog ();
+                    }
+                },
+                {
+                    name : Loc ('Open folder'),
+                    icon : 'open_folder',
+                    onClick : () => {
+                        this.parameters.folderInput.click ();
+                    }
+                },
+                {
+                    name : Loc ('Open from link'),
+                    icon : 'open_url',
+                    onClick : () => {
+                        ShowOpenUrlDialog ((urls) => {
+                            if (urls.length > 0) {
+                                this.hashHandler.SetModelFilesToHash (urls);
+                            }
+                        });
+                    }
+                }
+            ];
         });
+        AddButton (this.toolbarRight, 'share', Loc ('Share'), ['only_on_model'], () => {
+            this.ShowSharing ();
+        });
+        AddMenuButton (this.toolbarRight, 'download', Loc ('Download and export'), ['only_on_model'], () => {
+            let items = [
+                {
+                    name : Loc ('Download model'),
+                    icon : 'download',
+                    onClick : () => {
+                        HandleEvent ('model_downloaded', '');
+                        let importer = this.modelLoaderUI.GetImporter ();
+                        DownloadModel (importer);
+                    }
+                },
+                {
+                    name : Loc ('Export to another format'),
+                    icon : 'export',
+                    onClick : () => {
+                        ShowExportDialog (this.model, this.viewer, {
+                            isMeshVisible : (meshInstanceId) => {
+                                return this.navigator.IsMeshVisible (meshInstanceId);
+                            }
+                        });
+                    }
+                },
+                {
+                    name : Loc ('Save a picture'),
+                    icon : 'snapshot',
+                    onClick : () => {
+                        ShowSnapshotDialog (this.viewer);
+                    }
+                }
+            ];
+            if (pluginExportItems.length > 0) {
+                items.push ({ separator : true });
+                items.push (...pluginExportItems);
+            }
+            return items;
+        });
+
+        let themeButton = AddButton (this.toolbarRight, 'dark_mode', Loc ('Dark mode'), [], () => {
+            let newThemeId = (this.settings.themeId === Theme.Light ? Theme.Dark : Theme.Light);
+            HandleEvent ('theme_changed', newThemeId === Theme.Light ? 'light' : 'dark');
+            this.SwitchTheme (newThemeId, true);
+            UpdateThemeButton ();
+        });
+        let UpdateThemeButton = () => {
+            let isLight = (this.settings.themeId === Theme.Light);
+            SetSvgIconImageElement (themeButton.buttonImg, isLight ? 'dark_mode' : 'light_mode');
+            themeButton.SetTitle (isLight ? Loc ('Dark mode') : Loc ('Light mode'));
+        };
+        UpdateThemeButton ();
 
         this.parameters.fileInput.addEventListener ('change', (ev) => {
             if (ev.target.files.length > 0) {
                 HandleEvent ('model_load_started', 'open_file');
                 this.LoadModelFromFileList (ev.target.files);
             }
+            ev.target.value = '';
+        });
+        this.parameters.folderInput.addEventListener ('change', (ev) => {
+            if (ev.target.files.length > 0) {
+                HandleEvent ('model_load_started', 'open_folder');
+                this.LoadModelFromFileList (ev.target.files);
+            }
+            ev.target.value = '';
         });
     }
 
@@ -1314,15 +1419,8 @@ export class Website
                 this.viewer.Render ();
             },
             onEdgeDisplayChanged : () => {
-                HandleEvent ('edge_display_changed', this.settings.showEdges ? 'on' : 'off');
+                HandleEvent ('edge_display_changed', this.settings.edgeSettings.showEdges ? 'on' : 'off');
                 this.UpdateEdgeDisplay ();
-            },
-            onResizeRequested : () => {
-                this.layouter.Resize ();
-            },
-            onShowHidePanels : (show) => {
-                ShowDomElement (this.parameters.sidebarSplitterDiv, show);
-                CookieSetBoolVal ('ov_show_sidebar', show);
             }
         });
     }
@@ -1338,17 +1436,6 @@ export class Website
                 }
             });
             return userDataArr;
-        }
-
-        function GetMeshesForMaterial (viewer, materialIndex)
-        {
-            let usedByMeshes = [];
-            viewer.EnumerateMeshesAndLinesUserData ((meshUserData) => {
-                if (materialIndex === null || meshUserData.originalMaterials.indexOf (materialIndex) !== -1) {
-                    usedByMeshes.push (meshUserData.originalMeshInstance);
-                }
-            });
-            return usedByMeshes;
         }
 
         function GetMaterialReferenceInfo (model, materialIndex)
@@ -1388,17 +1475,11 @@ export class Website
         }
 
         this.navigator.Init ({
-            openFileBrowserDialog : () => {
-                this.OpenFileBrowserDialog ();
-            },
             fitMeshToWindow : (meshInstanceId) => {
                 this.FitMeshToWindow (meshInstanceId);
             },
             fitMeshesToWindow : (meshInstanceIdSet) => {
                 this.FitMeshesToWindow (meshInstanceIdSet);
-            },
-            getMeshesForMaterial : (materialIndex) => {
-                return GetMeshesForMaterial (this.viewer, materialIndex);
             },
             getMaterialsForMesh : (meshInstanceId) => {
                 return GetMaterialsForMesh (this.viewer, this.model, meshInstanceId);
@@ -1418,23 +1499,8 @@ export class Website
             },
             onMaterialSelected : (materialIndex) => {
                 this.sidebar.AddMaterialProperties (this.model.GetMaterial (materialIndex));
-            },
-            onResizeRequested : () => {
-                this.layouter.Resize ();
-            },
-            onShowHidePanels : (show) => {
-                ShowDomElement (this.parameters.navigatorSplitterDiv, show);
-                CookieSetBoolVal ('ov_show_navigator', show);
             }
         });
-    }
-
-    UpdatePanelsVisibility ()
-    {
-        let showNavigator = CookieGetBoolVal ('ov_show_navigator', true);
-        let showSidebar = CookieGetBoolVal ('ov_show_sidebar', true);
-        this.navigator.ShowPanels (showNavigator);
-        this.sidebar.ShowPanels (showSidebar);
     }
 
     CreateHeaderButton (icon, title, link)
