@@ -206,6 +206,7 @@ export class ApiRouter
             ['POST', '/api/admin/models', this.CreateModel],
             ['PATCH', '/api/admin/models/:id', this.ChangeModel],
             ['DELETE', '/api/admin/models/:id', this.DeleteModel],
+            ['POST', '/api/admin/models/:id/replace', this.ReplaceFile],
             ['POST', '/api/admin/models/:id/complete', this.CompleteUpload],
             ['POST', '/api/admin/models/:id/reset-link', this.ResetLink]
         ];
@@ -379,14 +380,52 @@ export class ApiRouter
     async CompleteUpload ({ parameter })
     {
         let uploadedModel = FindModelById (await this.models.GetModels (), parameter);
-        let size = await this.objectStore.GetSize (uploadedModel.objectKey);
+        let oldKey = uploadedModel.objectKey;
+        let newKey = uploadedModel.replacementKey || oldKey;
+        let size = await this.objectStore.GetSize (newKey);
         if (size === null) {
             throw new HttpError (409, 'not_uploaded', 'The file has not been uploaded.');
         }
-        return await this.UpdateModel (parameter, (model) => {
+        let response = await this.UpdateModel (parameter, (model) => {
+            if ((model.replacementKey || model.objectKey) !== newKey) {
+                throw new HttpError (409, 'changed', 'The file was replaced again in the meantime.');
+            }
+            model.objectKey = newKey;
             model.size = size;
             model.status = ModelStatus.Ready;
+            delete model.replacementKey;
         });
+        if (oldKey !== newKey) {
+            await this.DeleteUnusedFile (oldKey);
+        }
+        return response;
+    }
+
+    // The current file stays in use until the upload of the new one is completed.
+    async ReplaceFile ({ request, parameter })
+    {
+        let body = await ReadBody (request);
+        let newKey = 'models/' + parameter + '/' + randomUUID () + '/' + ParseFileName (body.fileName);
+        let abandonedKey = await this.models.Update ((models) => {
+            let model = FindModelById (models, parameter);
+            let previousKey = model.replacementKey;
+            model.replacementKey = newKey;
+            return previousKey;
+        });
+        if (abandonedKey) {
+            await this.DeleteUnusedFile (abandonedKey);
+        }
+        return JsonResponse (200, { uploadUrl : await this.objectStore.GetUploadUrl (newKey) });
+    }
+
+    // The change is already saved at this point, so a leftover file is not an error for the user.
+    async DeleteUnusedFile (key)
+    {
+        try {
+            await this.objectStore.Delete (key);
+        } catch (error) {
+            console.error ('[api] failed to delete unused file ' + key + ':', error);
+        }
     }
 
     async ChangeModel ({ request, parameter })
@@ -439,6 +478,9 @@ export class ApiRouter
         });
         // From this point nobody can open the model, even if removing the file fails.
         await this.objectStore.Delete (deletedModel.objectKey);
+        if (deletedModel.replacementKey) {
+            await this.DeleteUnusedFile (deletedModel.replacementKey);
+        }
         return JsonResponse (200, { ok : true });
     }
 }

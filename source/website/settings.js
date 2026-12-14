@@ -1,5 +1,5 @@
 import { NavigationMode, ProjectionMode } from '../engine/viewer/camera.js';
-import { RGBAColor, RGBColor } from '../engine/model/color.js';
+import { RGBAColor, RGBColor, RGBColorIsEqual } from '../engine/model/color.js';
 import { EdgeSettings } from '../engine/viewer/viewermodel.js';
 import { CookieGetBoolVal, CookieGetRGBColorVal, CookieGetIntVal, CookieGetStringVal, CookieSetBoolVal, CookieSetRGBColorVal, CookieSetIntVal, CookieSetStringVal, CookieSetRGBAColorVal, CookieGetRGBAColorVal } from './cookiehandler.js';
 import { GetPreferredColorScheme } from './utils.js';
@@ -34,7 +34,15 @@ export class Settings
         this.themeId = CookieGetIntVal ('ov_theme_id', GetPreferredColorScheme ());
         this.environmentMapName = CookieGetStringVal ('ov_environment_map', 'fishermans_bastion');
         this.backgroundIsEnvMap = CookieGetBoolVal ('ov_background_is_envmap', false);
-        this.backgroundColor = CookieGetRGBAColorVal ('ov_background_color', new RGBAColor (255, 255, 255, 255));
+        let themeDefaults = new Settings (this.themeId);
+        this.backgroundColor = CookieGetRGBAColorVal ('ov_background_color', themeDefaults.backgroundColor);
+        if (this.themeId === Theme.Dark && !CookieGetBoolVal ('ov_background_by_theme', false)) {
+            // Earlier the light background was saved for everyone who started in dark mode.
+            let lightColor = new Settings (Theme.Light).backgroundColor;
+            if (RGBColorIsEqual (this.backgroundColor, lightColor)) {
+                this.backgroundColor = themeDefaults.backgroundColor;
+            }
+        }
         this.defaultLineColor = CookieGetRGBColorVal ('ov_default_line_color', new RGBColor (100, 100, 100));
         this.defaultColor = CookieGetRGBColorVal ('ov_default_color', new RGBColor (200, 200, 200));
         this.edgeSettings.showEdges = CookieGetBoolVal ('ov_show_edges', false);
@@ -48,6 +56,7 @@ export class Settings
         CookieSetStringVal ('ov_environment_map', this.environmentMapName);
         CookieSetBoolVal ('ov_background_is_envmap', this.backgroundIsEnvMap);
         CookieSetRGBAColorVal ('ov_background_color', this.backgroundColor);
+        CookieSetBoolVal ('ov_background_by_theme', true);
         CookieSetRGBColorVal ('ov_default_line_color', this.defaultLineColor);
         CookieSetRGBColorVal ('ov_default_color', this.defaultColor);
         CookieSetBoolVal ('ov_show_edges', this.edgeSettings.showEdges);
